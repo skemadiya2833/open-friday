@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from copy import deepcopy
 from typing import Any, Literal
@@ -34,6 +35,13 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "group": "persona",
         "label": "Preferred address",
         "help": "How Friday addresses you aloud (default: boss). Say \"call me …\" anytime, or change here. Real names stay in Memory unless you ask to be called that.",
+    },
+    "address_forms": {
+        "kind": "str",
+        "default": "",
+        "group": "persona",
+        "label": "Other ways to address you",
+        "help": "Comma-separated. Used when the active callsign has no address of its own. One form per reply. Empty uses Preferred address.",
     },
     "humor": {
         "kind": "choice",
@@ -137,12 +145,15 @@ SCHEMA: dict[str, dict[str, Any]] = {
     },
     "tts_engine": {
         "kind": "choice",
-        "choices": ["auto", "kokoro", "piper", "edge", "gtts", "local"],
+        "choices": ["auto", "kokoro", "pocket", "piper", "edge", "gtts", "local"],
         "default": "auto",
         "env": "FRIDAY_TTS_ENGINE",
         "group": "voice",
         "label": "TTS engine",
-        "help": "Auto prefers local Kokoro (natural female). Edge often fails (403). Piper is a lighter local neural fallback.",
+        "help": (
+            "Auto prefers local Kokoro. Pocket = cloned custom voice (pk_* cache). "
+            "Edge often fails (403). Piper is a lighter local neural fallback."
+        ),
     },
     "tts_voice": {
         "kind": "choice",
@@ -161,7 +172,10 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "env": "VOICE_TTS_VOICE",
         "group": "voice",
         "label": "TTS voice",
-        "help": "Kokoro female voices (af_*) preferred. Edge Neural names only used when engine is Edge.",
+        "help": (
+            "Kokoro (af_*) / Edge Neural / Pocket clones (pk_* after you clone a sample). "
+            "Pick Pocket engine + a pk_* voice for your custom timbre."
+        ),
     },
     "chat_model": {
         "kind": "str",
@@ -178,6 +192,27 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "group": "models",
         "label": "Vision model",
         "help": "Ollama tag for screen / camera look. Use a multimodal tag (gemma4, qwen3-vl, …).",
+    },
+    "presence_vlm": {
+        "kind": "str",
+        "default": "ahmadwaqar/smolvlm2-256m-video:q8_0",
+        "group": "models",
+        "label": "Desk-watch model",
+        "help": "Small local vision model for idle camera glances (SmolVLM2-256M). Stays off the main chat model so talk is not unloaded.",
+    },
+    "camera_presence": {
+        "kind": "bool",
+        "default": False,
+        "group": "persona",
+        "label": "Camera presence",
+        "help": "Let Friday notice you on the selected camera during chat.",
+    },
+    "desk_watch": {
+        "kind": "bool",
+        "default": False,
+        "group": "persona",
+        "label": "Idle desk watch",
+        "help": "While you are idle, glance with the desk-watch model on the camera selected in Systems (this PC: SNAP U2). She may mention posture, drifting, or mood. The words come from the chat model.",
     },
     "complexity_routing": {
         "kind": "bool",
@@ -443,6 +478,9 @@ def _coerce(spec: dict[str, Any], raw: Any) -> Any:
         key = str(raw).strip().lower()
         if key in lower_map:
             return lower_map[key]
+        # Pocket cloned voices (pk_*) are dynamic — accept even if not in static schema.
+        if key.startswith("pk_") and re.fullmatch(r"pk_[a-z][a-z0-9_]{0,31}", key):
+            return key
         return deepcopy(spec["default"])
     # str + secret
     s = str(raw).strip()
@@ -529,6 +567,14 @@ def snapshot() -> dict[str, Any]:
 
     Secret values are never returned in plaintext — only a mask when set.
     """
+    pocket_ids: list[str] = []
+    try:
+        from friday.voice.pocket import list_cached_voices
+
+        pocket_ids = [v["id"] for v in list_cached_voices() if v.get("id")]
+    except Exception:  # noqa: BLE001
+        pocket_ids = []
+
     items = []
     for key, spec in SCHEMA.items():
         effective = get(key)
@@ -540,6 +586,11 @@ def snapshot() -> dict[str, Any]:
         else:
             display = effective
             default_out = deepcopy(spec["default"])
+        choices = list(spec.get("choices") or [])
+        if key == "tts_voice" and pocket_ids:
+            for pid in pocket_ids:
+                if pid not in choices:
+                    choices.append(pid)
         items.append(
             {
                 "key": key,
@@ -547,7 +598,7 @@ def snapshot() -> dict[str, Any]:
                 "default": default_out,
                 "source": source_of(key),
                 "kind": spec["kind"],
-                "choices": list(spec.get("choices") or []),
+                "choices": choices,
                 "group": spec["group"],
                 "label": spec["label"],
                 "help": spec.get("help") or "",

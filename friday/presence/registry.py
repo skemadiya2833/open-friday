@@ -29,31 +29,44 @@ def active_skin() -> PresenceSkin:
     return get_skin(active_skin_id())
 
 
-def spoken_address() -> str:
-    """How the active callsign addresses the owner (sir / boss / boy…).
-
-    Multi-form skins (Ultron boy|old man) rotate on a ~45s bucket so one reply
-    never flips honorific mid-sentence when owner_name() is called twice.
-    """
-    import time
-
+def address_form_list() -> tuple[str, ...]:
+    """Forms the active callsign may use. Skin list wins; else prefs; else one name."""
     skin = active_skin()
     forms = tuple(getattr(skin, "address_forms", ()) or ())
     if forms:
-        if len(forms) == 1:
-            return forms[0]
-        return forms[int(time.time() // 45) % len(forms)]
+        return forms
     try:
         from friday.runtime.prefs import get as pref
 
+        raw = str(pref("address_forms") or "")
+        parts = tuple(
+            p.strip() for p in raw.replace(";", ",").split(",") if p.strip()
+        )[:6]
+        if parts:
+            return parts
         name = str(pref("owner_name") or "").strip()
         if name:
-            return name
+            return (name,)
     except Exception:  # noqa: BLE001
         pass
     import os
 
-    return (os.environ.get("FRIDAY_OWNER_NAME") or "boss").strip() or "boss"
+    fallback = (os.environ.get("FRIDAY_OWNER_NAME") or "boss").strip() or "boss"
+    return (fallback,)
+
+
+def spoken_address() -> str:
+    """How the active callsign addresses the owner (sir / boss / boy…).
+
+    Multi-form lists rotate on a ~45s bucket so one reply never flips
+    honorific mid-sentence when owner_name() is called twice.
+    """
+    import time
+
+    forms = address_form_list()
+    if len(forms) == 1:
+        return forms[0]
+    return forms[int(time.time() // 45) % len(forms)]
 
 
 def prompt_presence_block(*, kind: str = "chat") -> str:
@@ -61,11 +74,11 @@ def prompt_presence_block(*, kind: str = "chat") -> str:
     if kind in {"observe", "observe_voice"}:
         return ""
     skin = active_skin()
-    addr = spoken_address()
-    forms = ", ".join(skin.address_forms) if skin.address_forms else addr
+    forms = ", ".join(address_form_list())
     # Keep this tight: long clamps get recited. Style is performance; safety is absolute.
     return (
-        f"Callsign {skin.display_name}. Address them as {forms}. "
+        f"Callsign {skin.display_name}. Address them as one of: {forms}. "
+        f"Pick one form and keep it for the whole reply. "
         f"{skin.style_delta} "
         f"{CAPABILITY_CLAMP}"
     )

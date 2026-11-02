@@ -40,25 +40,27 @@ def _hash_embed(text: str, dim: int = _FALLBACK_DIM) -> list[float]:
     return out[:dim]
 
 
-def _ollama_embed(texts: list[str]) -> list[list[float]]:
+def _embed_one(text: str) -> tuple[list[float], str]:
+    """Return ``(vector, kind)``. ``hash`` is not semantic — search must ignore it."""
     global _EMBED_DIM
-    vectors: list[list[float]] = []
-    for text in texts:
-        try:
-            resp = httpx.post(
-                f"{OLLAMA_HOST}/api/embeddings",
-                json={"model": EMBED_MODEL, "prompt": text},
-                timeout=60.0,
-            )
-            resp.raise_for_status()
-            vec = list(resp.json()["embedding"])
-            _EMBED_DIM = len(vec)
-            vectors.append(vec)
-        except Exception as exc:
-            print(f"[Memory] Embed failed, using hash fallback: {exc}")
-            dim = _EMBED_DIM or _FALLBACK_DIM
-            vectors.append(_hash_embed(text, dim))
-    return vectors
+    try:
+        resp = httpx.post(
+            f"{OLLAMA_HOST}/api/embeddings",
+            json={"model": EMBED_MODEL, "prompt": text},
+            timeout=60.0,
+        )
+        resp.raise_for_status()
+        vec = list(resp.json()["embedding"])
+        _EMBED_DIM = len(vec)
+        return vec, "ollama"
+    except Exception as exc:
+        print(f"[Memory] Embed failed, using hash fallback: {exc}")
+        dim = _EMBED_DIM or _FALLBACK_DIM
+        return _hash_embed(text, dim), "hash"
+
+
+def _ollama_embed(texts: list[str]) -> list[list[float]]:
+    return [_embed_one(text)[0] for text in texts]
 
 
 def _is_dim_mismatch(exc: BaseException) -> bool:
@@ -210,7 +212,8 @@ class VectorMemory:
             k: (v if isinstance(v, (str, int, float, bool)) else str(v))
             for k, v in meta.items()
         }
-        emb = _ollama_embed([text])[0]
+        emb, embedder = _embed_one(text)
+        clean["embedder"] = embedder
 
         for attempt in range(2):
             try:
@@ -240,7 +243,11 @@ class VectorMemory:
     ) -> list[MemoryHit]:
         if not query.strip():
             return []
-        emb = _ollama_embed([query])[0]
+        emb, embedder = _embed_one(query)
+        # Hash vectors sit in the same positive octant, so cosine "matches" everything.
+        if embedder != "ollama":
+            return []
+        self._upgrade_hash_documents()
         try:
             result = self._collection(collection).query(
                 query_embeddings=[emb],
@@ -262,6 +269,9 @@ class VectorMemory:
         metas = (result.get("metadatas") or [[]])[0]
         dists = (result.get("distances") or [[]])[0]
         for i, doc_id in enumerate(ids):
+            meta = metas[i] if i < len(metas) and metas[i] else {}
+            if str(meta.get("embedder") or "") == "hash":
+                continue
             dist = float(dists[i]) if i < len(dists) else 1.0
             score = max(0.0, 1.0 - dist)
             hits.append(
@@ -269,10 +279,32 @@ class VectorMemory:
                     id=doc_id,
                     text=docs[i] if i < len(docs) else "",
                     score=score,
-                    metadata=metas[i] if i < len(metas) else {},
+                    metadata=meta,
                 )
             )
         return hits
+
+    def _upgrade_hash_documents(self) -> None:
+        """Rewrite hash-fallback notes once a real embedding model is reachable."""
+        if getattr(self, "_hash_upgraded", False):
+            return
+        self._hash_upgraded = True
+        try:
+            rows = self.list_all("memories", limit=500)
+        except Exception:  # noqa: BLE001
+            return
+        for h in rows:
+            if str((h.metadata or {}).get("embedder") or "") != "hash":
+                continue
+            meta = {
+                k: v
+                for k, v in (h.metadata or {}).items()
+                if k not in {"embedder"}
+            }
+            try:
+                self.add(h.text, collection="memories", metadata=meta, doc_id=h.id)
+            except Exception:  # noqa: BLE001
+                continue
 
     def list_all(self, collection: str = "memories", limit: int = 100) -> list[MemoryHit]:
         try:

@@ -207,15 +207,15 @@ def _learn_from_web(topic: str, emit) -> SkillResult:
         ]
     sources = [r.get("url") or "" for r in rows if r.get("url")]
     rec = DOC.add_lessons(topic_label, lessons, sources=sources)
-    # Also pin a single memory blob for semantic recall.
+    # Same row in SQLite (Memory Core) and Chroma (semantic recall).
     try:
-        from friday.memory import get_memory
+        from friday.store.facts import add_fact
 
         blob = (
             f"Doctrine · {topic_label}: "
             + "; ".join(rec.get("bullets") or lessons)[:900]
         )
-        get_memory().add(blob, metadata={"kind": "doctrine", "topic": topic_label})
+        add_fact(blob, source="research", kind="note", mirror_chroma=True, chroma_async=True)
     except Exception as exc:  # noqa: BLE001
         print(f"[Research] doctrine memory write failed: {exc}")
     n = len(rec.get("bullets") or lessons)

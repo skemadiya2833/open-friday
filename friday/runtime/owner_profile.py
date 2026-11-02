@@ -113,7 +113,10 @@ def prompt_block() -> str:
     ups = upgrade_lines(8)
     parts: list[str] = []
     if about:
-        parts.append("Owner profile (from Systems — treat as durable context):\n" + about.strip())
+        parts.append(
+            "Owner profile (durable context — let it shape tone and what you know; "
+            "do not recite it unless they ask what you remember):\n" + about.strip()
+        )
     if ups:
         parts.append(
             "Known upgrade ideas (do not read aloud unless asked; append new ones sparingly "

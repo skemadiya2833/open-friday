@@ -75,7 +75,13 @@ class SkillHandler(Skill):
             ctx.emit("activity", {"step": "memory", "message": "Storing note…"})
             from friday.store.facts import add_fact
 
-            row = add_fact(store_text, source="voice", kind="note", mirror_chroma=True)
+            row = add_fact(
+                store_text,
+                source="voice",
+                kind="note",
+                mirror_chroma=True,
+                chroma_async=True,
+            )
             reply = f"Got it, {owner_name()} — locked in: {store_text}"
             return SkillResult(
                 reply=reply,
@@ -86,18 +92,18 @@ class SkillHandler(Skill):
         query = _direct_query(ctx.message)
         if query:
             ctx.emit("activity", {"step": "memory", "message": "Searching memory…"})
-            from friday.memory import get_memory
+            from friday.store.facts import recall
 
-            hits = get_memory().search(query, collection="memories", limit=5)
+            hits = recall(query, limit=5)
             if not hits:
                 reply = f"Nothing useful in memory on that, {owner_name()}."
             else:
-                lines = [f"- {h.text[:220]}" for h in hits if (h.text or "").strip()]
+                lines = [f"- {h.text[:220]}" for h in hits]
                 reply = (
                     f"From memory, {owner_name()}:\n" + "\n".join(lines[:4])
                     if not ctx.voice_mode
                     else f"From memory, {owner_name()}: " + "; ".join(
-                        h.text[:120] for h in hits[:2] if (h.text or "").strip()
+                        h.text[:120] for h in hits[:2]
                     )
                 )
             return SkillResult(

@@ -202,8 +202,16 @@ def system_prompt(kind: str = "chat") -> str:
         humor = humor_level()
     except Exception:  # noqa: BLE001
         humor = (os.environ.get("FRIDAY_HUMOR") or "dry").strip().lower()
-    if humor in {"dry", "full", "roast"} and kind in {"chat", "voice"}:
-        text += "\n" + (HUMOR_ASIDE_FULL if humor == "full" else HUMOR_ASIDE_DRY)
+    if kind in {"chat", "voice"}:
+        if humor == "off":
+            text += "\nNo jokes or flirting unless they explicitly ask."
+        else:
+            # Wit is not a preset. dry/full/roast no longer inject a script.
+            text += (
+                "\nIf you joke or flirt, invent it for this moment from what they said "
+                "and from how they seem. Never a saved line, a catchphrase, or a bolted second paragraph. "
+                "If they seem down or the moment is serious, skip both."
+            )
     # Presence skin: short style delta + capability clamp (architecture, not lore dump).
     if kind in {"chat", "voice", "agent"}:
         try:

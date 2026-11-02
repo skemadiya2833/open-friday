@@ -38,3 +38,23 @@ Nothing leaves your PC. Clips are saved as 16 kHz mono WAV in `data/voice_lab/re
 
 ## Privacy
 The recordings are your voice. Do not commit or share them. `data/` is git-ignored.
+
+---
+
+## Pocket TTS — custom voice clone (optional)
+
+Clone a short clean sample once → cached `pk_*` preset (like `af_heart`, but *your* timbre).
+
+1. Systems → Preferences → Voice → **Setup Pocket TTS** (creates `data/voice_lab/pocket`, installs CPU torch + pocket-tts; a few minutes the first time).
+2. Record ~5–15s of clear speech (one speaker, little noise). Adobe Podcast Enhance or similar helps.
+3. In the same Voice prefs panel: name it (e.g. `Piegi`), pick the WAV/MP3, **Clone & save**.
+4. Friday stores `data/voice_lab/voices/pk_piegi.safetensors` and sets TTS engine to `pocket` / voice `pk_piegi`.
+
+CLI alternative:
+
+```powershell
+friday_env\Scripts\python.exe scripts\setup_pocket_tts.py
+friday_env\Scripts\python.exe scripts\setup_pocket_tts.py --clone path\to\sample.wav --name Piegi
+```
+
+Lighter CPU models (lower quality): set `FRIDAY_POCKET_LANGUAGE=english_18m_2026-10` before setup/speak.

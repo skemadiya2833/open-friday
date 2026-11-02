@@ -26,14 +26,16 @@ def _web_search(args: dict[str, Any]) -> ToolResult:
 
 
 def _memory_search(args: dict[str, Any]) -> ToolResult:
-    from friday.memory import get_memory
+    from friday.store.facts import recall
 
-    hits = get_memory().search(str(args["query"]), limit=int(args.get("limit", 5)))
+    hits = recall(str(args["query"]), limit=int(args.get("limit", 5)))
     if not hits:
         return ToolResult.text_result("No memories found.", structured={"hits": []})
-    lines = [f"- ({h.score:.2f}) [{h.id[:8]}] {h.text[:200]}" for h in hits]
+    lines = [f"- ({h.score:.2f}) [{h.source}] {h.text[:200]}" for h in hits]
     res = ToolResult.text_result("\n".join(lines))
-    res.structured = {"hits": [{"id": h.id, "score": h.score, "text": h.text[:500]} for h in hits]}
+    res.structured = {
+        "hits": [{"source": h.source, "score": h.score, "text": h.text[:500]} for h in hits]
+    }
     return res
 
 
@@ -43,7 +45,7 @@ def _memory_add(args: dict[str, Any]) -> ToolResult:
     text = str(args["text"]).strip()
     if not text:
         return ToolResult.error("Empty text")
-    row = add_fact(text, source="tool", kind="note", mirror_chroma=True)
+    row = add_fact(text, source="tool", kind="note", mirror_chroma=True, chroma_async=True)
     res = ToolResult.text_result(f"Stored memory id={row['id']}")
     res.structured = {"id": row["id"]}
     return res
@@ -339,7 +341,7 @@ def builtin_specs() -> list[ToolSpec]:
             _web_search, R.SAFE,
         ),
         ToolSpec(
-            "memory_search", "Search vector memory.",
+            "memory_search", "Search owner facts and notes (profile store plus semantic mirror).",
             object_schema(
                 {"query": {**_S, "minLength": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 25}},
                 ["query"],

@@ -39,6 +39,79 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
+/* Boot: hide HUD chrome until selected presence + model warm finish. */
+body.booting .shell,
+body.booting .topbar,
+body.booting .frame-corner,
+body.booting .zen-ambient,
+body.booting .rem-panel,
+body.booting .rem-popup {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(12, 28, 48, 0.92), rgba(5, 7, 12, 0.98) 70%);
+}
+.boot-splash.hidden { display: none !important; }
+.boot-card {
+  width: min(420px, 92vw);
+  text-align: center;
+  border: 1px solid var(--line);
+  background: rgba(8, 16, 28, 0.88);
+  padding: 28px 22px 22px;
+  box-shadow: 0 0 0 1px rgba(62, 203, 255, 0.08), 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.boot-sigil {
+  font-size: 1.6rem;
+  color: var(--cyan);
+  letter-spacing: 0.2em;
+  animation: bootPulse 1.4s ease-in-out infinite;
+}
+@keyframes bootPulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.boot-title {
+  margin-top: 14px;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.boot-phase {
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+  min-height: 1.3em;
+}
+.boot-log {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  text-align: left;
+  max-height: 9.5rem;
+  overflow: hidden;
+}
+.boot-log li {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  padding: 4px 0;
+  border-top: 1px solid rgba(90, 200, 255, 0.08);
+  letter-spacing: 0.02em;
+}
+.boot-log li:last-child { color: var(--text); }
+
 /* ===== HUD atmosphere ===== */
 .hud-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .hud-vignette {

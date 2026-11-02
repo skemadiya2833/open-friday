@@ -97,6 +97,8 @@ let avatarTalkSmooth = 0; // smoothed TTS energy
 let avatarClipDuration = 0;
 let avatarUtteranceDur = 0;
 let avatarVideoReady = false;
+/** While tools run, block lipsync even if a late TTS chunk tries to restart it. */
+let avatarToolQuiet = false;
 let avatarGazeOn = false;
 let avatarGazeRaf = 0;
 let avatarGazeTx = 0;
@@ -221,6 +223,16 @@ function nudgeTalkingVideoForUtterance(durationSec, _text) {
   if (video.paused) video.play().catch(() => {});
 }
 
+function quietAvatarForTools() {
+  avatarToolQuiet = true;
+  try { stopSpeech(); } catch (_) {}
+  try { setAvatarSpeaking(false); } catch (_) {}
+}
+
+function allowAvatarSpeech() {
+  avatarToolQuiet = false;
+}
+
 function setAvatarSpeaking(on) {
   const panel = $("#avatarPanel");
   if (!panel) return;
@@ -233,6 +245,8 @@ function setAvatarSpeaking(on) {
     restoreAvatarStill();
     return;
   }
+  // Tools / screen look: never restart the talking clip for stray TTS.
+  if (avatarToolQuiet) return;
   if (panel.classList.contains("hidden")) return;
   panel.classList.add("speaking");
   const still = $("#avatarStill");
@@ -341,11 +355,19 @@ function ensureAvatarGaze() {
 function forSpokenText(text) {
   let s = String(text || "");
   s = s.replace(/[*_`#>]+/g, "");
+  s = s.replace(/https?:\/\/\S+/gi, "that link");
   s = s.replace(/\s*[—–―]+\s*/g, ", ");
   s = s.replace(/\s+-\s+/g, ", ");
+  s = s.replace(/\.{3,}|…+/g, ". ");
+  s = s.replace(/!{2,}/g, "!");
+  s = s.replace(/\?{2,}/g, "?");
   s = s.replace(/\bPiegi\b/gi, "Peegee");
   s = s.replace(/\bPIEGI\b/g, "Peegee");
+  s = s.replace(/\bF\.?R\.?I\.?D\.?A\.?Y\.?\b/gi, "Friday");
+  s = s.replace(/\bOllama\b/gi, "Oh-lah-mah");
+  s = s.replace(/\bFreeCAD\b/gi, "Free CAD");
   s = s.replace(/\s+/g, " ").trim();
+  if (s && !/[.!?\"']$/.test(s) && s.split(/\s+/).length >= 6) s += ".";
   return s;
 }
 
@@ -1307,21 +1329,21 @@ async function sendMessage(text, { fromVoice = false } = {}) {
           chip.classList.add("hidden");
           setLiveMeta("");
         }
+        if (ev.skill_id === "computer_use" || ev.skill_id === "observe" || ev.skill_id === "camera"
+            || ev.skill_id === "files" || ev.skill_id === "research" || ev.skill_id === "cad") {
+          quietAvatarForTools();
+        }
         if (ev.skill_id === "computer_use") {
-          try { setAvatarSpeaking(false); } catch (_) {}
           setState("acting");
           // Status stays in the quiet hint — never open the RESULT card for pipeline chatter.
         }
-        if (ev.skill_id === "observe") {
-          try { setAvatarSpeaking(false); } catch (_) {}
-        }
         if (ev.skill_id === "camera") {
-          try { setAvatarSpeaking(false); } catch (_) {}
           setCameraLooking(true, "capture");
           filler && filler.looking && filler.looking();
         }
       }
       if (ev.type === "camera") {
+        if (ev.live) quietAvatarForTools();
         setCameraLooking(!!ev.live, ev.phase || (ev.live ? "capture" : ""));
         if (ev.live) {
           pushActivity(
@@ -1331,6 +1353,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
         }
       }
       if (ev.type === "status" && ev.status) {
+        if (ev.status === "acting") quietAvatarForTools();
         // Don't let stream status yank us back to listening mid-turn.
         if (!(useVoice && voiceBusy && (ev.status === "listening" || ev.status === "idle"))) {
           setState(ev.status);
@@ -1350,11 +1373,11 @@ async function sendMessage(text, { fromVoice = false } = {}) {
         pushActivity("Camera frame shown", { live: false });
       }
       if (ev.type === "screen_looking") {
-        try { setAvatarSpeaking(false); } catch (_) {}
+        if (ev.on) quietAvatarForTools();
         setScreenLooking(!!ev.on);
       }
       if (ev.type === "observation") {
-        try { setAvatarSpeaking(false); } catch (_) {}
+        quietAvatarForTools();
         if (ev.source === "camera") {
           const sz = Array.isArray(ev.size) ? `${ev.size[0]}×${ev.size[1]}` : "";
           pushActivity(`Webcam frame${sz ? ` · ${sz}` : ""}`);
@@ -1374,7 +1397,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
         refreshBell();
       }
       if (ev.type === "computer_use_start") {
-        try { setAvatarSpeaking(false); } catch (_) {}
+        quietAvatarForTools();
         // Caption-only presence during desktop work — no silent mouthing clip.
         filler && filler.agent();
         setState("acting");
@@ -1386,6 +1409,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
         pushActivity(`Agent finished · ${ev.status || "done"}`, { live: false });
       }
       if (ev.type === "shell_start") {
+        quietAvatarForTools();
         pushActivity(`Shell ► ${ev.command || "…"}`);
         addBubble("assistant", `Running command:\n${ev.command || ""}`, "shell");
       }
@@ -1395,6 +1419,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
         if (out) addBubble("assistant", out.slice(0, 1200), `shell · exit ${ev.exit_code}`);
       }
       if (ev.type === "action_start" && ev.step) {
+        quietAvatarForTools();
         const s = ev.step;
         pushActivity(`${s.action}${s.description ? " · " + s.description : ""}`);
       }
@@ -1404,16 +1429,22 @@ async function sendMessage(text, { fromVoice = false } = {}) {
       if (ev.type === "skill_token" && ev.text) {
         if (epoch !== turnEpoch) return;
         streamed += ev.text;
+        // Speech waits for the committed reply. Speaking these drafts, then
+        // replacing the bubble with a retry / reroute / clip, made the heard
+        // line and the chat line two different messages.
+        if (speaker) {
+          clearFillerForReply();
+          allowAvatarSpeech();
+          if (!liveBody.textContent) liveBody.textContent = "…";
+          return;
+        }
+        allowAvatarSpeech();
         const shown = sanitizeAssistantText(streamed);
         fridayReply = shown;
         liveBody.textContent = shown;
         if (window.FridayLive && FridayLive.isOpen()) {
           FridayLive.result(shown);
-          if (!(speaker && vcfg.streamSpeech)) FridayLive.friday(shown);
-        }
-        if (speaker && vcfg.streamSpeech) {
-          clearFillerForReply();
-          if (shown === streamed || !/^\s*[\{\[]/.test(streamed)) speaker.push(ev.text);
+          FridayLive.friday(shown);
         }
         scrollMessagesToEnd(false);
       }
@@ -1518,6 +1549,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
     if (skillId && skillId !== "chat") setLiveMeta(skillId);
     else setLiveMeta("");
     clearFillerForReply();
+    allowAvatarSpeech();
     const awaitSpeak = async (p) => {
       // Absolute cap so a stuck TTS chain cannot leave voiceBusy / SPEAKING forever.
       await Promise.race([
@@ -1530,7 +1562,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
       await awaitSpeak(speaker.done());
     } else if (speakEnabled() && textOut && !/^No reply\.?$/i.test(textOut)) {
       if (speaker) {
-        speaker.push(String(textOut).slice(0, 700) + " ");
+        speaker.push(String(textOut) + " ");
         speaker.finish();
         await awaitSpeak(speaker.done());
       } else {
@@ -1547,6 +1579,7 @@ async function sendMessage(text, { fromVoice = false } = {}) {
   } finally {
     filler && filler.stop();
     setScreenLooking(false);
+    allowAvatarSpeech();
     // Always clear busy — even if interrupted (epoch mismatch). Skipping this left the mic deaf.
     voiceBusy = false;
     finalBuffer = "";
@@ -2255,6 +2288,42 @@ $("#taskForm").addEventListener("submit", async (e) => {
 
 
 /* Systems / camera UI lives in systems-ui.js (loaded after this file). */
+
+function connectDeskWatch() {
+  // Idle glances arrive here. Speech uses the committed line only.
+  let ws;
+  const open = () => {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    try {
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+    } catch (_) {
+      return;
+    }
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (!msg || msg.type !== "desk_aside" || !msg.text) return;
+      if (voiceBusy) return;
+      const text = String(msg.text).trim();
+      if (!text) return;
+      addBubble("assistant", text, "beside you");
+      if (window.FridayLive && FridayLive.isOpen && FridayLive.isOpen()) {
+        FridayLive.friday(text);
+      }
+      if (speakEnabled() || voiceMode) {
+        if (voiceMode && voiceHoldMode()) suspendMic();
+        voiceBusy = true;
+        speak(text).finally(() => {
+          voiceBusy = false;
+          if (voiceMode) releaseMicAfter(voiceHoldMode() ? 400 : 120);
+        });
+      }
+    };
+    ws.onclose = () => setTimeout(open, 2500);
+  };
+  open();
+}
+
 function humorSetting() {
   return localStorage.getItem("friday_humor") || "dry";
 }
@@ -2396,7 +2465,8 @@ function playUrl(url, text) {
     // Always 1× — rate is baked into Edge synthesis so it stays natural.
     audio.playbackRate = 1;
     window.FridayLive && FridayLive.attachAudio(audio);
-    setAvatarSpeaking(true);
+    // Audio may still play for captions; lipsync stays off while tools own the turn.
+    if (!avatarToolQuiet) setAvatarSpeaking(true);
     const phrase = text != null ? String(text) : String(window.__fridayLastSpeakText || "");
     window.__fridayLastSpeakText = phrase;
     const syncMouth = () => {
@@ -2675,7 +2745,76 @@ document.addEventListener("visibilitychange", () => {
   setTimeout(() => { if (voiceMode) recreateRecognition(); }, 150);
 });
 
+function setBootPhase(label, { log } = {}) {
+  const phase = $("#bootPhase");
+  const title = $("#bootTitle");
+  if (phase) phase.textContent = label || "";
+  if (title && label) {
+    // Keep title short; detail lives in phase + log.
+    const call = ($("#brandName")?.textContent || "").trim();
+    if (call && call !== "—") title.textContent = call;
+  }
+  if (log) {
+    const ul = $("#bootLog");
+    if (ul) {
+      const li = document.createElement("li");
+      li.textContent = log;
+      ul.appendChild(li);
+      while (ul.children.length > 8) ul.removeChild(ul.firstChild);
+    }
+  }
+}
+
+function finishBoot() {
+  document.body.classList.remove("booting");
+  const splash = $("#bootSplash");
+  if (splash) {
+    splash.classList.add("hidden");
+    splash.setAttribute("aria-busy", "false");
+  }
+}
+
+async function waitPortraitReady(timeoutMs = 2500) {
+  const still = $("#avatarStill");
+  if (!still || !still.getAttribute("src") || still.classList.contains("hidden")) return;
+  if (still.complete && still.naturalWidth > 0) return;
+  await Promise.race([
+    new Promise((resolve) => {
+      still.addEventListener("load", resolve, { once: true });
+      still.addEventListener("error", resolve, { once: true });
+    }),
+    new Promise((r) => setTimeout(r, timeoutMs)),
+  ]);
+}
+
+async function bootWarmModels() {
+  setBootPhase("Connecting to Ollama…", { log: "Local inference host" });
+  try {
+    const res = await apiFetch("/api/boot/warmup", { method: "POST" });
+    if (!res.ok) throw new Error(`warmup ${res.status}`);
+    const data = await res.json();
+    for (const step of data.steps || []) {
+      setBootPhase(step.detail || step.id, { log: step.detail || step.id });
+    }
+    if (data.chat_model) {
+      const pill = $("#modelPill");
+      if (pill) pill.textContent = String(data.chat_model).split(":")[0] || "local";
+    }
+    if (data.callsign) {
+      const title = $("#bootTitle");
+      if (title) title.textContent = data.callsign;
+    }
+    return data;
+  } catch (err) {
+    setBootPhase("Model warm skipped", {
+      log: `Warmup failed · ${(err && err.message) || "offline"}`,
+    });
+    return null;
+  }
+}
+
 (async function init() {
+  document.body.classList.add("booting");
   const link = $("#linkHost");
   if (link) link.textContent = location.hostname || "local";
   // Warm speechSynthesis voice list early (Realtime female picker needs it).
@@ -2690,8 +2829,13 @@ document.addEventListener("visibilitychange", () => {
     const paired = await window.FridayAuth.consumePairQuery();
     if (paired) return; // reload after session cookie is set
   }
+  setBootPhase("Securing session…", { log: "Auth check" });
   const authed = await ensureAuthSession();
-  if (!authed) return; // redirected to localhost, or waiting on Register / Sign in
+  if (!authed) {
+    // Auth gate owns the screen — don't keep the boot veil up.
+    finishBoot();
+    return;
+  }
   if (micNeedsHttps()) {
     fillHttpsBanner().catch(() => {});
   }
@@ -2718,15 +2862,39 @@ document.addEventListener("visibilitychange", () => {
     }
   });
   syncZenChips();
-  await refreshSkills();
-  await refreshSettings();
-  await refreshPresenceOrbPref();
+  connectDeskWatch();
+
+  // Presence first — never flash FRIDAY then swap to the selected callsign.
+  setBootPhase("Loading presence…", { log: "Active callsign + portrait" });
   await refreshPresence();
+  await waitPortraitReady();
+  const call = ($("#brandName")?.textContent || "").trim();
+  if (call && call !== "—") {
+    const title = $("#bootTitle");
+    if (title) title.textContent = call;
+    setBootPhase(`Presence · ${call}`, { log: `${call} ready` });
+  }
+
+  setBootPhase("Reading systems…", { log: "Skills, prefs, orb" });
+  await Promise.all([
+    refreshSkills(),
+    refreshSettings(),
+    refreshPresenceOrbPref(),
+  ]);
+
+  // Ollama + chat (and embed) before the first message can stall.
+  await bootWarmModels();
+
+  setBootPhase("Restoring chat…", { log: "Session history" });
   ensureAvatarGaze();
   await restoreChat();
+
   if ("Notification" in window && Notification.permission === "default") {
     Notification.requestPermission().catch(() => {});
   }
+
+  setBootPhase("Online", { log: "HUD ready" });
+  finishBoot();
 })();
 
 window.FridayApp = {

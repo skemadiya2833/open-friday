@@ -113,6 +113,14 @@ def glance_appearance(*, force: bool = False) -> dict[str, Any] | None:
 
 def presence_context_block() -> str:
     """Inject into chat turn when presence is on and we have notes."""
+    try:
+        from friday.presence.desk_watch import desk_watch_enabled, recent_glance_block
+
+        # Idle watch already uses SmolVLM2. Don't also load the big vision model.
+        if desk_watch_enabled():
+            return recent_glance_block()
+    except Exception:  # noqa: BLE001
+        pass
     if not camera_presence_enabled():
         return ""
     hit = glance_appearance()

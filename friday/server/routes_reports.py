@@ -123,10 +123,10 @@ def reports_remember(report_id: str) -> dict[str, Any]:
     doc = get_report(report_id)
     if not doc:
         raise HTTPException(404, "Not found")
-    from friday.memory import get_memory
+    from friday.store.facts import add_fact
 
     text = (doc.get("summary") or {}).get("tldr") or ""
     findings = "; ".join(f.get("title") or "" for f in (doc.get("findings") or [])[:6])
     note = f"Research ({doc.get('query')}): {text} Findings: {findings}"
-    get_memory().add(note[:2000], metadata={"kind": "research_report", "report_id": report_id})
-    return {"ok": True}
+    row = add_fact(note, source="research", kind="note", mirror_chroma=True, chroma_async=True)
+    return {"ok": True, "id": row["id"]}

@@ -30,6 +30,12 @@ or <http://www.apache.org/licenses/LICENSE-2.0>.
 
 ---
 
+## Kyutai Pocket TTS (MIT code / CC-BY-4.0 weights) — optional local clone TTS
+
+- **Project:** [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts)
+- **License:** Code MIT; model weights CC-BY-4.0 (see upstream model card)
+- **Use in Friday:** Optional isolated worker under `data/voice_lab/pocket`. Clone a short sample once to `data/voice_lab/voices/pk_*.safetensors`, then speak with voice id `pk_*`. Setup: Systems → Preferences → Voice → Setup Pocket TTS, or `scripts/setup_pocket_tts.py`. Owner voice samples stay local (git-ignored under `data/`).
+
 ## Cua Driver (MIT) — wrapped MCP
 
 - **Project:** [trycua/cua](https://github.com/trycua/cua) · [cua.ai/docs/cua-driver](https://cua.ai/docs/cua-driver)

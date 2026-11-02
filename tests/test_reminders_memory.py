@@ -101,11 +101,13 @@ def test_extracts_facts(msg, fact):
     assert AM.extract(msg) == [fact]
 
 
-def test_routes_profile_to_sqlite_and_notes_to_both():
+def test_routes_profile_and_notes_to_both_stores():
     profile = AM.extract_candidates("my name is Stark")
-    assert profile and profile[0].store == "sqlite"
+    assert profile and profile[0].store == "both"
     note = AM.extract_candidates("remember that the wifi router is in the hall")
     assert note and note[0].store == "both"
+    work = AM.extract("I work at Devoids")
+    assert work == ["The owner works at Devoids"]
 
 
 def test_skips_ephemeral_and_task_shaped():

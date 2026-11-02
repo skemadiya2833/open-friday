@@ -233,7 +233,7 @@ class SkillHandler(Skill):
         kind = "voice" if ctx.voice_mode else "chat"
         system = system_prompt(kind)
         system += f"\nNow: {datetime.now().strftime('%A %d %B %Y, %I:%M %p')}."
-        system += chat_owner_facts_block(owner_facts(10))
+        system += chat_owner_facts_block(owner_facts(12))
         system += chat_memory_hits_block(list(ctx.memory_hits or []))
         system += "\n\n" + chat_channel_addon()
         # Opt-in camera presence: one glance + appearance notes (discarded after turn).

@@ -1,20 +1,20 @@
-"""Automatic long-term memory — only durable facts, routed to the right store.
+"""Automatic long-term memory — only durable facts, one store policy.
 
 Chat turns stay in the session JSON. This module never dumps whole messages.
 
-Routing:
-* **sqlite** — stable owner profile facts (name, place, work, durable prefs).
-  Injected into prompts via ``owner_facts``; no Chroma mirror needed.
-* **both** — freeform notes worth semantic recall later (explicit "remember that…",
-  longer durable context). SQLite for Memory Core UI + Chroma for RAG.
-* Skip ephemeral chatter, questions, secrets, and reminder-shaped lines.
+Where a kept line goes:
+* **SQLite ``owner_facts``** — source of truth. Memory Core, forget, and the
+  chat prompt read this. Profile lines and explicit notes both land here.
+* **Chroma ``memories``** — semantic mirror of that same row (same id), so
+  "what do you remember about …" can match by meaning. Never a second copy
+  with a different id, and never the only copy.
+* Skip ephemeral chatter, questions, secrets, and reminder-shaped lines
+  ("remember to …" is a task, not a fact).
 """
 
 from __future__ import annotations
 
-import hashlib
 import re
-import threading
 from dataclasses import dataclass
 from typing import Literal
 
@@ -62,17 +62,17 @@ class MemoryCandidate:
 # Explicit patterns → (template, default store). store may be overridden by filters.
 _PATTERNS: list[tuple[re.Pattern[str], str, Store]] = [
     (re.compile(r"\b(?:remember|note|keep in mind|don'?t forget)(?: that)?[,:]?\s+(.{8,200})", re.I), "{0}", "both"),
-    (re.compile(r"\bmy name(?: is|'s)\s+([A-Za-z][\w'’ -]{1,40})", re.I), "The owner's name is {0}", "sqlite"),
-    (re.compile(r"\b(?:call me|you can call me)\s+([A-Za-z][\w'’-]{1,30})", re.I), "The owner likes to be called {0}", "sqlite"),
-    (re.compile(r"\bi (?:live|stay|am based) in\s+([A-Za-z][\w ,'’-]{1,60})", re.I), "The owner lives in {0}", "sqlite"),
-    (re.compile(r"\bi work (?:at|for|as)\s+([\w &.'’-]{2,60})", re.I), "The owner works {0}", "sqlite"),
+    (re.compile(r"\bmy name(?: is|'s)\s+([A-Za-z][\w'’ -]{1,40})", re.I), "The owner's name is {0}", "both"),
+    (re.compile(r"\b(?:call me|you can call me)\s+([A-Za-z][\w'’-]{1,30})", re.I), "The owner likes to be called {0}", "both"),
+    (re.compile(r"\bi (?:live|stay|am based) in\s+([A-Za-z][\w ,'’-]{1,60})", re.I), "The owner lives in {0}", "both"),
+    (re.compile(r"\bi work (at|for|as)\s+([\w &.'’-]{2,60})", re.I), "The owner works {0} {1}", "both"),
     (
         re.compile(
             r"\bi (love|like|enjoy|hate|dislike|prefer)\s+([^.!?\n]{3,80})",
             re.I,
         ),
         "The owner {0}s {1}",
-        "sqlite",
+        "both",
     ),
     (
         re.compile(
@@ -82,7 +82,7 @@ _PATTERNS: list[tuple[re.Pattern[str], str, Store]] = [
             re.I,
         ),
         "The owner's {0} is {1}",
-        "sqlite",
+        "both",
     ),
 ]
 
@@ -94,7 +94,7 @@ def _worth_keeping(text: str, *, store: Store) -> Store | None:
         return None
     if _SECRET.search(t) or _EPHEMERAL.search(t):
         return None
-    # Profile facts stay sqlite-only; freeform notes may use Chroma.
+    # Short unstructured notes are still kept; SQLite is the row, Chroma the mirror.
     if store == "both" and len(t) < 24 and not re.search(r"\b(is|in|at|near|called)\b", t, re.I):
         # Very short "remember that X" without structure — still allow if not ephemeral.
         pass
@@ -107,7 +107,7 @@ def _from_like(verb: str, obj: str) -> MemoryCandidate | None:
         return None
     # "I like that" / "I prefer this approach for now" already filtered; keep durable prefs.
     fact = f"The owner {verb}s {obj}"[:240]
-    store = _worth_keeping(fact, store="sqlite")
+    store = _worth_keeping(fact, store="both")
     if not store:
         return None
     return MemoryCandidate(text=fact, store=store, kind="fact")
@@ -125,7 +125,7 @@ def extract_candidates(message: str) -> list[MemoryCandidate]:
     role = _DURABLE_ROLE.search(msg)
     if role:
         fact = f"The owner is a {role.group(1).strip(' .,!;:')}"[:240]
-        store = _worth_keeping(fact, store="sqlite")
+        store = _worth_keeping(fact, store="both")
         if store:
             out.append(MemoryCandidate(text=fact, store=store, kind="fact"))
 
@@ -161,10 +161,6 @@ def extract(message: str) -> list[str]:
     return [c.text for c in extract_candidates(message)]
 
 
-def _id(text: str) -> str:
-    return "auto-" + hashlib.sha1(re.sub(r"\W+", " ", text.lower()).strip().encode()).hexdigest()[:20]
-
-
 _CALL_ME = re.compile(
     r"\b(?:call me|you can call me|address me as|prefer(?: to be)? called)\s+"
     r"([A-Za-z][\w'’-]{1,30})",
@@ -198,32 +194,33 @@ def _apply_preferred_address(message: str) -> str | None:
 
 
 def remember(message: str, *, background: bool = True) -> list[str]:
-    """Store worth-keeping facts. Returns texts that were accepted."""
+    """Store worth-keeping facts. SQLite commits before this returns.
+
+    ``background`` only defers the Chroma mirror. The HUD must not say
+    "Remembered" for a write that has not landed in SQLite.
+    Same text always upserts one row (``add_fact`` id), whether the line
+    came from this extractor or an explicit "remember that".
+    """
     _apply_preferred_address(message)
     cands = extract_candidates(message)
     if not cands:
         return []
+    stored: list[str] = []
+    try:
+        from friday.store.facts import add_fact
 
-    def _store() -> None:
-        try:
-            from friday.store.facts import add_fact
-
-            for c in cands:
-                add_fact(
-                    c.text,
-                    source="auto",
-                    kind=c.kind,
-                    fact_id=_id(c.text),
-                    mirror_chroma=(c.store == "both"),
-                )
-        except Exception as exc:  # noqa: BLE001 - memory must never break chat
-            print(f"[Memory] auto-remember skipped: {exc}")
-
-    if background:
-        threading.Thread(target=_store, daemon=True, name="FridayAutoMemory").start()
-    else:
-        _store()
-    return [c.text for c in cands]
+        for c in cands:
+            add_fact(
+                c.text,
+                source="auto",
+                kind=c.kind,
+                mirror_chroma=True,
+                chroma_async=background,
+            )
+            stored.append(c.text)
+    except Exception as exc:  # noqa: BLE001 - memory must never break chat
+        print(f"[Memory] auto-remember skipped: {exc}")
+    return stored
 
 
 def owner_facts(limit: int = 12) -> list[str]:

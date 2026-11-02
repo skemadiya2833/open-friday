@@ -28,7 +28,7 @@ def _emit_factory(sink: list[dict[str, Any]], callback: Callable[[str, dict], No
     return emit
 
 
-def handle_message(
+def _handle_message(
     message: str,
     *,
     session_id: str | None = None,
@@ -64,7 +64,7 @@ def handle_message(
             "metadata": {"cleared": n},
         }
 
-    # Durable facts + light knowledge — background so voice is not blocked.
+    # Durable facts land in SQLite before we say so. Chroma mirror stays in the background.
     try:
         from friday.assistant.automemory import remember
 
@@ -204,13 +204,16 @@ def handle_message(
                 "metadata": {"intent": intent.to_dict()},
             }
 
-    mem_hits: list[str] = []
+    # Profile facts are injected once by the chat skill. Semantic hits here are
+    # extra notes that are not already in that list (plus today's plan below).
+    known_facts: set[str] = set()
     try:
         from friday.assistant.automemory import owner_facts
 
-        mem_hits.extend(owner_facts(8))
+        known_facts = {t.strip().lower() for t in owner_facts(12)}
     except Exception:
         pass
+    mem_hits: list[str] = []
     want_rag = (
         CHAT_RAG_ENABLED
         or intent.skill_id == "memory"
@@ -220,10 +223,17 @@ def handle_message(
     if want_rag:
         try:
             from friday.memory import get_memory
+            from friday.store.facts import CHROMA_MIN_SCORE
 
             for h in get_memory().search(message, collection="memories", limit=4):
-                if h.score >= 0.25 and h.text not in mem_hits:
-                    mem_hits.append(h.text)
+                text = (h.text or "").strip()
+                if (
+                    h.score >= CHROMA_MIN_SCORE
+                    and text
+                    and text.lower() not in known_facts
+                    and text not in mem_hits
+                ):
+                    mem_hits.append(text)
         except Exception as exc:
             emit("warning", {"message": f"memory unavailable: {exc}"})
 
@@ -556,6 +566,29 @@ def _recover_action_objective(
     if _is_greeting_only(message) or _is_greeting_only(prior):
         return message, "chat"
     return prior, "research"
+
+
+def handle_message(
+    message: str,
+    *,
+    session_id: str | None = None,
+    skill_override: str | None = None,
+    voice_mode: bool = False,
+    on_event: Callable[[str, dict], None] | None = None,
+) -> dict[str, Any]:
+    from friday.assistant.turn_gate import enter_turn, leave_turn
+
+    enter_turn()
+    try:
+        return _handle_message(
+            message,
+            session_id=session_id,
+            skill_override=skill_override,
+            voice_mode=voice_mode,
+            on_event=on_event,
+        )
+    finally:
+        leave_turn()
 
 
 def _maybe_diary(skill_id: str, message: str, reply: str, meta: dict) -> None:

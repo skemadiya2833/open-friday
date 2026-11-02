@@ -6,13 +6,22 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#05070c" />
-  <title>F.R.I.D.A.Y. — HUD</title>
+  <title>Open Friday — HUD</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=42" />
+  <link rel="stylesheet" href="/styles.css?v=43" />
   <link rel="stylesheet" href="/hud.css?v=4" />
 </head>
 
-<body>
+<body class="booting">
+  <div id="bootSplash" class="boot-splash" aria-live="polite" aria-busy="true">
+    <div class="boot-card">
+      <div class="boot-sigil" aria-hidden="true">◈</div>
+      <div class="boot-title" id="bootTitle">Initializing</div>
+      <div class="boot-phase" id="bootPhase">Starting local HUD…</div>
+      <ul class="boot-log" id="bootLog"></ul>
+    </div>
+  </div>
+
   <div class="hud-bg" aria-hidden="true">
     <div class="hud-vignette"></div>
     <div class="hud-grid"></div>
@@ -35,7 +44,7 @@
   <header class="topbar">
     <div class="topbar-left">
       <span class="sigil">◈</span>
-      <span class="sys-id" id="sysId">FRIDAY // LOCAL HUD</span>
+      <span class="sys-id" id="sysId">— // LOCAL HUD</span>
     </div>
     <div class="topbar-center">
       <span id="clockReadout">00:00:00</span>
@@ -84,8 +93,8 @@
               title="Friday presence — click mic to talk, or click the orb to interrupt."></canvas>
           </div>
           <div class="brand-copy">
-            <div class="brand-name" id="brandName">FRIDAY</div>
-            <div class="brand-tag" id="brandTag">F.R.I.D.A.Y. · LOCAL PROTOCOL</div>
+            <div class="brand-name" id="brandName">—</div>
+            <div class="brand-tag" id="brandTag">LOCAL PROTOCOL</div>
             <div class="brand-sub" id="statusLabel">STANDBY</div>
           </div>
         </div>
@@ -427,8 +436,8 @@
   <script src="/live.js?v=30"></script>
   <script src="/turn.js?v=2"></script>
   <script src="/auth.js?v=6"></script>
-  <script src="/app.js?v=69"></script>
-  <script src="/systems-ui.js?v=15"></script>
+  <script src="/app.js?v=72"></script>
+  <script src="/systems-ui.js?v=16"></script>
   <script src="/tools.js?v=8"></script>
   <script src="/reports.js?v=4"></script>
   <script src="/motion.js?v=5"></script>

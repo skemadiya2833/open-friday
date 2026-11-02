@@ -30,6 +30,18 @@ def default_worker_python() -> Path:
     return Path(env) if env else ROOT / "data" / "voice_lab" / "tts" / "Scripts" / "python.exe"
 
 
+def default_pocket_python() -> Path:
+    env = os.getenv("FRIDAY_POCKET_PYTHON")
+    if env:
+        return Path(env)
+    try:
+        from friday.voice.pocket import default_pocket_python as _pp
+
+        return _pp()
+    except Exception:  # noqa: BLE001
+        return ROOT / "data" / "voice_lab" / "pocket" / "Scripts" / "python.exe"
+
+
 class Sink(Protocol):
     def write(self, pcm: np.ndarray, sr: int) -> None: ...
     def stop(self) -> None: ...
@@ -96,15 +108,32 @@ class WorkerEngine:
     ) -> None:
         self.engine, self.voice = engine, voice
         self.speed = float(speed) if speed else 1.0
-        self.python = Path(python) if python else default_worker_python()
+        if python is not None:
+            self.python = Path(python)
+        elif engine == "pocket":
+            self.python = default_pocket_python()
+        else:
+            self.python = default_worker_python()
         self._p: subprocess.Popen | None = None
         self._lock = threading.Lock()
+
+    def _worker_script(self) -> Path:
+        if self.engine == "pocket":
+            return Path(__file__).with_name("tts_worker_pocket.py")
+        return Path(__file__).with_name("tts_worker.py")
 
     def start(self) -> None:
         if self._p and self._p.poll() is None:
             return
         if not self.python.is_file():
-            raise FileNotFoundError(f"TTS worker interpreter not found: {self.python} (see docs/VOICE_SAMPLES.md)")
+            hint = (
+                "run Systems → Voice → Setup Pocket TTS"
+                if self.engine == "pocket"
+                else "see docs/VOICE_SAMPLES.md"
+            )
+            raise FileNotFoundError(
+                f"TTS worker interpreter not found: {self.python} ({hint})"
+            )
         # Keep enough Windows env for onnxruntime DLLs; still avoid leaking secrets.
         keep = {
             "PATH",
@@ -127,13 +156,23 @@ class WorkerEngine:
             "CUDA_PATH",
             "FRIDAY_TTS_MODELS",
             "FRIDAY_TTS_PYTHON",
+            "FRIDAY_POCKET_PYTHON",
+            "FRIDAY_POCKET_LANGUAGE",
+            "FRIDAY_POCKET_VOICES",
+            "HF_HOME",
+            "HUGGINGFACE_HUB_CACHE",
         }
         env = {k: v for k, v in os.environ.items() if k in keep}
         models = Path(os.environ.get("FRIDAY_TTS_MODELS") or (ROOT / "data" / "voice_lab" / "models"))
         env["FRIDAY_TTS_MODELS"] = str(models.resolve())
+        voices = Path(
+            os.environ.get("FRIDAY_POCKET_VOICES")
+            or (ROOT / "data" / "voice_lab" / "voices")
+        )
+        env["FRIDAY_POCKET_VOICES"] = str(voices.resolve())
         env.setdefault("PYTHONIOENCODING", "utf-8")
         self._p = subprocess.Popen(
-            [str(self.python), str(Path(__file__).with_name("tts_worker.py"))],
+            [str(self.python), str(self._worker_script())],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

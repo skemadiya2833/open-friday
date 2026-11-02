@@ -82,6 +82,42 @@ def test_owner_facts_sqlite(store_dir):
     assert any("Ada" in f for f in AM.owner_facts(8))
 
 
+def test_same_text_is_one_row_and_restating_bumps_recency(store_dir):
+    import time
+
+    from friday.store.facts import add_fact, list_facts_rows
+
+    first = add_fact("The owner likes tea", source="auto", kind="fact", mirror_chroma=False)
+    before = [r for r in list_facts_rows() if r["id"] == first["id"]][0]["created_at"]
+    time.sleep(0.05)
+    second = add_fact("The owner likes tea", source="voice", kind="note", mirror_chroma=False)
+    assert first["id"] == second["id"]
+    rows = [r for r in list_facts_rows() if "tea" in r["text"]]
+    assert len(rows) == 1
+    assert rows[0]["created_at"] > before
+    assert rows[0]["source"] == "voice"
+
+
+def test_recall_uses_sqlite_when_chroma_is_empty(store_dir, monkeypatch):
+    from friday.store.facts import add_fact, recall
+
+    class _Empty:
+        def search(self, *_a, **_k):
+            return []
+
+    monkeypatch.setattr("friday.memory.get_memory", lambda: _Empty())
+    add_fact(
+        "The owner is an engineer and the founder of Devoids.",
+        source="profile",
+        kind="fact",
+        mirror_chroma=False,
+    )
+    about = recall("what do you remember")
+    assert any("Devoids" in h.text for h in about)
+    missed = recall("quarterly filament suppliers")
+    assert all("Devoids" not in h.text for h in missed)
+
+
 def test_remember_writes_sqlite(store_dir, monkeypatch):
     from friday.assistant import automemory as AM
     from friday.store import facts as facts_mod

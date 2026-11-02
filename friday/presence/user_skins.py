@@ -98,8 +98,12 @@ def dict_to_skin(data: dict[str, Any]) -> PresenceSkin | None:
         return None
     callsign = str(data.get("callsign") or name.upper()).strip()[:32] or name.upper()
     tts_voice = str(data.get("tts_voice") or "af_bella").strip()
-    if tts_voice not in _ALLOWED_VOICES:
+    if tts_voice not in _ALLOWED_VOICES and not re.fullmatch(
+        r"pk_[a-z][a-z0-9_]{0,31}", tts_voice.lower()
+    ):
         tts_voice = "af_bella"
+    else:
+        tts_voice = tts_voice.lower() if tts_voice.lower().startswith("pk_") else tts_voice
     voice_profile = str(data.get("voice_profile") or "female_us").strip().lower()
     if voice_profile not in _VOICE_DEFAULTS:
         voice_profile = "female_us"
@@ -128,9 +132,9 @@ def dict_to_skin(data: dict[str, Any]) -> PresenceSkin | None:
     if isinstance(forms_raw, str):
         forms = tuple(
             x.strip() for x in forms_raw.replace(";", ",").split(",") if x.strip()
-        )[:4]
+        )[:6]
     else:
-        forms = tuple(str(x).strip() for x in forms_raw if str(x).strip())[:4]
+        forms = tuple(str(x).strip() for x in forms_raw if str(x).strip())[:6]
     hud = str(data.get("hud_title") or f"{callsign} · LOCAL PROTOCOL").strip()[:64]
     return PresenceSkin(
         id=sid,
@@ -201,8 +205,12 @@ def _normalize_payload(body: dict[str, Any], *, skin_id: str | None = None) -> d
     if voice_profile not in _VOICE_DEFAULTS:
         voice_profile = "female_us"
     tts_voice = str(body.get("tts_voice") or _VOICE_DEFAULTS[voice_profile][0]).strip()
-    if tts_voice not in _ALLOWED_VOICES:
+    if tts_voice not in _ALLOWED_VOICES and not re.fullmatch(
+        r"pk_[a-z][a-z0-9_]{0,31}", tts_voice.lower()
+    ):
         tts_voice = _VOICE_DEFAULTS[voice_profile][0]
+    elif tts_voice.lower().startswith("pk_"):
+        tts_voice = tts_voice.lower()
     tts_edge = str(body.get("tts_edge") or _VOICE_DEFAULTS[voice_profile][1]).strip()
     humor = str(body.get("humor_level") or "dry").strip().lower()
     if humor not in {"off", "dry", "full"}:
@@ -238,10 +246,10 @@ def _normalize_payload(body: dict[str, Any], *, skin_id: str | None = None) -> d
     forms_raw = body.get("address_forms") or body.get("address_as") or ""
     if isinstance(forms_raw, str):
         forms = [x.strip() for x in forms_raw.replace(";", ",").split(",") if x.strip()][
-            :4
+            :6
         ]
     else:
-        forms = [str(x).strip() for x in forms_raw if str(x).strip()][:4]
+        forms = [str(x).strip() for x in forms_raw if str(x).strip()][:6]
     lipsync = bool(body.get("lipsync", body.get("prefer_lipsync", False)))
     return {
         "id": sid,
@@ -318,7 +326,7 @@ def user_skin_meta(skin_id: str) -> dict[str, Any]:
 
 
 def voice_choices() -> list[dict[str, str]]:
-    return [
+    out = [
         {"id": "af_bella", "label": "Bella (female US)", "profile": "female_us"},
         {"id": "af_heart", "label": "Heart (female US)", "profile": "female_us"},
         {"id": "af_nicole", "label": "Nicole (female US)", "profile": "female_us"},
@@ -330,3 +338,20 @@ def voice_choices() -> list[dict[str, str]]:
         {"id": "bm_george", "label": "George (male GB)", "profile": "male_gb"},
         {"id": "bm_lewis", "label": "Lewis (male GB)", "profile": "male_gb"},
     ]
+    try:
+        from friday.voice.pocket import list_cached_voices
+
+        for v in list_cached_voices():
+            vid = str(v.get("id") or "")
+            if not vid:
+                continue
+            out.append(
+                {
+                    "id": vid,
+                    "label": f"{vid} (Pocket clone)",
+                    "profile": "female_us",
+                }
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    return out

@@ -50,6 +50,7 @@ from friday.server.routes_skillmd import router as skillmd_router
 from friday.server.routes_systems import router as systems_router
 from friday.server.routes_tools import router as tools_router
 from friday.server.routes_training import router as training_router
+from friday.server.routes_voice_pocket import router as voice_pocket_router
 from friday.server.security import (
     RequestGuard,
     default_allowed_hosts,
@@ -120,7 +121,35 @@ async def lifespan(_app: FastAPI):
         warm_tts_voice()
     except Exception as exc:  # noqa: BLE001
         print(f"[TTS] warm skipped: {exc}")
+    # Kick chat-model warm in the background so HUD boot often finds Ollama already hot.
+    try:
+        import threading
+
+        def _boot_warm_chat() -> None:
+            try:
+                from friday.models.manager import get_model_manager
+
+                tag = get_model_manager().ensure_loaded("chat")
+                print(f"[Boot] chat model warm: {tag}")
+            except Exception as exc:  # noqa: BLE001
+                print(f"[Boot] chat warm skipped: {exc}")
+
+        threading.Thread(target=_boot_warm_chat, name="friday-boot-warm", daemon=True).start()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Boot] warm thread skipped: {exc}")
+    try:
+        from friday.presence.desk_watch import start_desk_watch
+
+        start_desk_watch()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Desk] watch skipped: {exc}")
     yield
+    try:
+        from friday.presence.desk_watch import stop_desk_watch
+
+        stop_desk_watch()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from friday.channels.telegram import stop as stop_telegram
 
@@ -194,6 +223,7 @@ app.include_router(cad_router)
 app.include_router(systems_router)
 app.include_router(plans_router)
 app.include_router(presence_router)
+app.include_router(voice_pocket_router)
 
 _ws_clients: list[WebSocket] = []
 
@@ -242,7 +272,7 @@ class TTSRequest(BaseModel):
     text: str
     rate: str | None = None  # Edge rate e.g. +0%, -20%, +15% — natural default +0%
     voice: str | None = None  # optional override (Systems preview)
-    engine: str | None = None  # optional: auto|kokoro|piper|edge|gtts|local
+    engine: str | None = None  # optional: auto|kokoro|pocket|piper|edge|gtts|local
 
 
 class PlanAddRequest(BaseModel):
@@ -261,6 +291,66 @@ def health() -> dict[str, Any]:
         "embed_model": EMBED_MODEL,
         "voice": VOICE_ENABLED,
         "tls_port": SERVER_TLS_PORT,
+    }
+
+
+@app.post("/api/boot/warmup")
+def boot_warmup() -> dict[str, Any]:
+    """HUD boot: ping Ollama and ensure the chat model is resident before first turn."""
+    from friday.diagnostics.startup import ollama_status
+    from friday.models.manager import get_model_manager
+    from friday.presence.registry import active_skin
+
+    steps: list[dict[str, Any]] = []
+    oll = ollama_status(timeout=3.0)
+    steps.append(
+        {
+            "id": "ollama",
+            "ok": bool(oll.get("up")),
+            "detail": (
+                f"Ollama up · v{oll.get('version')}"
+                if oll.get("up")
+                else f"Ollama unreachable ({oll.get('error') or 'down'})"
+            ),
+        }
+    )
+
+    chat_tag = resolve_chat_model()
+    model_ok = False
+    model_detail = f"Chat model {chat_tag}"
+    if oll.get("up"):
+        try:
+            loaded = get_model_manager().ensure_loaded("chat")
+            model_ok = True
+            model_detail = f"Chat model ready · {loaded}"
+        except Exception as exc:  # noqa: BLE001
+            model_detail = f"Chat warm failed · {exc}"
+    else:
+        model_detail = f"Skipped chat warm — Ollama down ({chat_tag})"
+    steps.append({"id": "chat_model", "ok": model_ok, "detail": model_detail})
+
+    # Light embed warm when Ollama is up — helps first memory hit; never blocks UI hard.
+    embed_ok = False
+    embed_detail = f"Embed · {EMBED_MODEL}"
+    if oll.get("up"):
+        try:
+            get_model_manager().ensure_loaded("embed")
+            embed_ok = True
+            embed_detail = f"Embed ready · {EMBED_MODEL}"
+        except Exception as exc:  # noqa: BLE001
+            embed_detail = f"Embed warm skipped · {exc}"
+    else:
+        embed_detail = "Embed warm skipped — Ollama down"
+    steps.append({"id": "embed", "ok": embed_ok, "detail": embed_detail})
+
+    skin = active_skin()
+    return {
+        "ok": bool(oll.get("up") and model_ok),
+        "steps": steps,
+        "chat_model": chat_tag,
+        "skin_id": skin.id,
+        "callsign": skin.callsign,
+        "display_name": skin.display_name,
     }
 
 

@@ -104,6 +104,9 @@ function prefsGroupsMarkup(snap) {
     for (const it of items) {
       body += prefItemHtml(it);
     }
+    if (g.id === "voice") {
+      body += pocketClonePanelHtml();
+    }
     body += `</div>`;
     first = false;
   }
@@ -178,6 +181,182 @@ function prefItemHtml(it) {
 /** Sample line for Systems → TTS voice preview. */
 const TTS_PREVIEW_LINE =
   "Systems online, boss. This is how I sound with the selected voice.";
+
+function pocketClonePanelHtml() {
+  return `<div class="pref-item" id="pocketClonePanel" data-pref-key="pocket_clone">
+    <div class="pref-copy">
+      <strong>Pocket custom voice</strong>
+      <span class="muted"> · clone once from ~5–15s clean speech, reuse as pk_*</span>
+    </div>
+    <div class="pref-stack">
+      <p class="muted sys-status-line" id="pocketStatusLine">Checking Pocket TTS…</p>
+      <div class="pref-inline">
+        <button type="button" class="ghost" id="pocketSetupBtn">Setup Pocket TTS</button>
+        <button type="button" class="ghost" id="pocketRefreshBtn">Refresh</button>
+      </div>
+      <div class="pref-inline">
+        <input class="sys-input" type="text" id="pocketVoiceName" placeholder="Name (e.g. Piegi)" maxlength="40" />
+        <input type="file" id="pocketSampleFile" accept="audio/wav,audio/mpeg,audio/mp4,audio/flac,audio/ogg,.wav,.mp3,.m4a,.flac,.ogg" />
+      </div>
+      <div class="pref-inline">
+        <button type="button" class="primary" id="pocketCloneBtn">Clone &amp; save</button>
+        <span class="muted" id="pocketCloneHint"></span>
+      </div>
+      <div id="pocketVoiceList" class="pref-stack"></div>
+    </div>
+  </div>`;
+}
+
+async function refreshPocketPanel() {
+  const line = $("#pocketStatusLine");
+  const list = $("#pocketVoiceList");
+  if (!line && !list) return;
+  try {
+    const res = await apiFetch("/api/voice/pocket/status");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (line) {
+      line.textContent = data.ready
+        ? `Pocket ready · ${(data.voices || []).length} cached voice(s) · ${data.language || "english"}`
+        : "Pocket not installed — click Setup (downloads CPU torch + model, a few minutes).";
+    }
+    if (list) {
+      const voices = data.voices || [];
+      if (!voices.length) {
+        list.innerHTML = `<p class="muted">No clones yet. Record a clear 5–15s sample (one speaker, little noise) and clone.</p>`;
+      } else {
+        list.innerHTML = voices.map((v) => {
+          const id = escapeHtml(v.id || "");
+          return `<div class="pref-inline">
+            <code>${id}</code>
+            <button type="button" class="ghost" data-pocket-use="${id}">Use</button>
+            <button type="button" class="ghost" data-pocket-preview="${id}">Preview</button>
+            <button type="button" class="ghost" data-pocket-del="${id}">Delete</button>
+          </div>`;
+        }).join("");
+      }
+    }
+  } catch (err) {
+    if (line) line.textContent = `Pocket status failed — ${err && err.message ? err.message : "error"}`;
+  }
+}
+
+function bindPocketCloneControls() {
+  const setupBtn = $("#pocketSetupBtn");
+  const refreshBtn = $("#pocketRefreshBtn");
+  const cloneBtn = $("#pocketCloneBtn");
+  const hint = $("#pocketCloneHint");
+  setupBtn?.addEventListener("click", async () => {
+    if (hint) hint.textContent = "Installing Pocket TTS…";
+    setupBtn.disabled = true;
+    try {
+      const res = await apiFetch("/api/voice/pocket/setup", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
+      if (hint) hint.textContent = data.message || "Ready";
+      await refreshPocketPanel();
+    } catch (err) {
+      if (hint) hint.textContent = err && err.message ? err.message : "Setup failed";
+    } finally {
+      setupBtn.disabled = false;
+    }
+  });
+  refreshBtn?.addEventListener("click", () => refreshPocketPanel());
+  cloneBtn?.addEventListener("click", async () => {
+    const name = ($("#pocketVoiceName")?.value || "").trim() || "custom";
+    const fileInput = $("#pocketSampleFile");
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) {
+      if (hint) hint.textContent = "Pick an audio sample first";
+      return;
+    }
+    cloneBtn.disabled = true;
+    if (hint) hint.textContent = "Cloning (first time loads the model)…";
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", name);
+      const res = await apiFetch("/api/voice/pocket/clone", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+      const id = data.id || "";
+      if (hint) hint.textContent = `Saved ${id}`;
+      await patchPrefs({ tts_engine: "pocket", tts_voice: id });
+      await refreshPocketPanel();
+      // Re-render prefs so the new pk_* chip appears
+      if (typeof window.__fridayReloadSystems === "function") {
+        window.__fridayReloadSystems();
+      }
+    } catch (err) {
+      if (hint) hint.textContent = err && err.message ? err.message : "Clone failed";
+    } finally {
+      cloneBtn.disabled = false;
+    }
+  });
+  $("#pocketVoiceList")?.addEventListener("click", async (ev) => {
+    const t = ev.target;
+    if (!(t instanceof HTMLElement)) return;
+    const useId = t.getAttribute("data-pocket-use");
+    const prevId = t.getAttribute("data-pocket-preview");
+    const delId = t.getAttribute("data-pocket-del");
+    if (useId) {
+      try {
+        await patchPrefs({ tts_engine: "pocket", tts_voice: useId });
+        if (hint) hint.textContent = `Active · ${useId}`;
+        document.querySelectorAll(`#settingsGrid .pref-seg button[data-pref="tts_voice"]`).forEach((b) => {
+          b.classList.toggle("on", b.getAttribute("data-val") === useId);
+        });
+        document.querySelectorAll(`#settingsGrid .pref-seg button[data-pref="tts_engine"]`).forEach((b) => {
+          b.classList.toggle("on", b.getAttribute("data-val") === "pocket");
+        });
+      } catch (_) {
+        if (hint) hint.textContent = "Could not set voice";
+      }
+      return;
+    }
+    if (prevId) {
+      if (hint) hint.textContent = `Preview · ${prevId}…`;
+      try {
+        if (_ttsPreviewAudio) {
+          try { _ttsPreviewAudio.pause(); } catch (_) {}
+          _ttsPreviewAudio = null;
+        }
+        const res = await apiFetch("/api/voice/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: TTS_PREVIEW_LINE,
+            voice: prevId,
+            engine: "pocket",
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        _ttsPreviewAudio = audio;
+        if (hint) hint.textContent = `Playing · ${prevId}`;
+        await audio.play();
+      } catch (_) {
+        if (hint) hint.textContent = "Preview failed";
+      }
+      return;
+    }
+    if (delId) {
+      if (!confirm(`Delete cached voice ${delId}?`)) return;
+      try {
+        const res = await apiFetch(`/api/voice/pocket/voices/${encodeURIComponent(delId)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (hint) hint.textContent = `Deleted ${delId}`;
+        await refreshPocketPanel();
+      } catch (_) {
+        if (hint) hint.textContent = "Delete failed";
+      }
+    }
+  });
+}
 
 let _ttsPreviewAudio = null;
 
@@ -1026,6 +1205,9 @@ async function refreshSettings() {
     bindVoiceControls();
     syncSpeakToggles();
     bindPrefsControls(prefs || { items: [] });
+    bindPocketCloneControls();
+    refreshPocketPanel();
+    window.__fridayReloadSystems = refreshSettings;
     bindPresencePanel();
     bindMorningBriefing();
     bindCameraControls();

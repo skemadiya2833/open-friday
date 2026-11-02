@@ -1,14 +1,16 @@
 """Text-to-speech pipeline for the HUD speak API.
 
 Order (auto):
-  1. Kokoro-82M local neural (af_heart female) — best offline quality
-  2. Piper local neural (lessac female)
-  3. Edge online (often 403 — cools down)
-  4. Google gTTS
-  5. Windows SAPI / browser
+  1. Pocket TTS cached clone (``pk_*``) when selected — custom human voice
+  2. Kokoro-82M local neural (af_heart female) — best offline quality
+  3. Piper local neural (lessac female)
+  4. Edge online (often 403 — cools down)
+  5. Google gTTS
+  6. Windows SAPI / browser
 
-Kokoro/Piper run in ``data/voice_lab/tts`` (Python 3.12 worker) so the main
-3.14 env never imports GPL piper or kokoro-onnx.
+Kokoro/Piper run in ``data/voice_lab/tts`` (Python 3.12 worker).
+Pocket runs in ``data/voice_lab/pocket`` (separate torch venv). The main
+3.14 env never imports GPL piper, kokoro-onnx, or pocket-tts.
 """
 
 from __future__ import annotations
@@ -219,7 +221,10 @@ def _speed_from_rate(rate: str | None) -> float:
         n = int(r.rstrip("%"))
     except ValueError:
         n = 0
-    return max(0.75, min(1.35, 1.0 + (n / 100.0)))
+    # Bias slightly under 1.0 — Kokoro at exact 1.0 often sounds rushed/robotic.
+    speed = 1.0 + (n / 100.0)
+    speed *= 0.97
+    return max(0.75, min(1.30, speed))
 
 
 def _pcm16_to_wav(pcm: bytes, sr: int) -> bytes:
@@ -237,12 +242,16 @@ def _worker_synth_wav(
 ) -> bytes | None:
     """Synthesize via isolated voice_lab worker → WAV bytes."""
     try:
-        from friday.voice.speaker import WorkerEngine, default_worker_python
+        from friday.voice.speaker import (
+            WorkerEngine,
+            default_pocket_python,
+            default_worker_python,
+        )
     except Exception as exc:  # noqa: BLE001
         print(f"[TTS] worker import failed: {exc}")
         return None
 
-    py = default_worker_python()
+    py = default_pocket_python() if engine == "pocket" else default_worker_python()
     if not py.is_file():
         print(f"[TTS] voice worker Python missing: {py}")
         return None
@@ -263,7 +272,12 @@ def _worker_synth_wav(
                 chunks.append(pcm.tobytes() if hasattr(pcm, "tobytes") else bytes(pcm))
             if not chunks:
                 return None
-            return _pcm16_to_wav(b"".join(chunks), sr)
+            # Short breath between streamed sentences — joining raw PCM sounds clipped.
+            gap = b"\x00\x00" * max(1, int(sr * 0.11))
+            joined = chunks[0]
+            for piece in chunks[1:]:
+                joined += gap + piece
+            return _pcm16_to_wav(joined, sr)
     except Exception as exc:  # noqa: BLE001
         print(f"[TTS] {engine}/{voice} failed: {exc}")
         # Drop broken engine so the next call can restart the worker.
@@ -296,6 +310,33 @@ def _piper_neural_bytes(text: str) -> bytes | None:
     return _worker_synth_wav("piper", text, voice=_DEFAULT_PIPER_VOICE, speed=1.0)
 
 
+def _pocket_ready() -> bool:
+    try:
+        from friday.voice.pocket import pocket_ready
+
+        return pocket_ready()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _pocket_bytes(
+    text: str, rate: str | None = None, *, voice: str | None = None
+) -> bytes | None:
+    try:
+        from friday.voice.pocket import resolve_voice_ref
+    except Exception:  # noqa: BLE001
+        return None
+    if not _pocket_ready():
+        return None
+    ref = resolve_voice_ref(voice) or resolve_voice_ref(_configured_voice())
+    if not ref:
+        # Engine forced to pocket with no cache — use a catalog stand-in.
+        ref = "alba"
+    return _worker_synth_wav(
+        "pocket", text, voice=ref, speed=_speed_from_rate(rate)
+    )
+
+
 def _edge_voice_candidates(
     *, max_voices: int = 2, voice: str | None = None
 ) -> list[str]:
@@ -323,7 +364,10 @@ def _edge_voice_candidates(
 async def _edge_bytes(text: str, voice: str, rate_s: str) -> bytes:
     import edge_tts
 
-    communicate = edge_tts.Communicate(text, voice, rate=rate_s)
+    # Slight pitch drop reads warmer / less "assistant chirp" on Neural voices.
+    communicate = edge_tts.Communicate(
+        text, voice, rate=rate_s, pitch="-2Hz", volume="+0%"
+    )
     chunks: list[bytes] = []
     async for part in communicate.stream():
         if part.get("type") == "audio" and part.get("data"):
@@ -388,7 +432,15 @@ def _engine_for_preview(voice: str | None, engine: str | None) -> str:
     Voice identity wins so selecting Ava plays Ava (Edge), not a Kokoro stand-in.
     """
     v = (voice or "").strip()
-    if v in _KOKORO_VOICES or v.startswith(("af_", "bf_")):
+    try:
+        from friday.voice.pocket import is_pocket_voice_id
+
+        if is_pocket_voice_id(v):
+            return "pocket"
+    except Exception:  # noqa: BLE001
+        if v.lower().startswith("pk_"):
+            return "pocket"
+    if v in _KOKORO_VOICES or v.startswith(("af_", "bf_", "am_", "bm_")):
         return "kokoro"
     if "Neural" in v or v.startswith("en-"):
         return "edge"
@@ -525,7 +577,13 @@ def _scrub(text: str) -> str:
         spoken = scan_speech(clean)
         if spoken.blocked:
             return "I can't say that out loud — it looked like a secret."
-        return spoken.text.strip() or clean
+        clean = spoken.text.strip() or clean
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from friday.voice.prosody import humanize_for_speech
+
+        return humanize_for_speech(clean) or clean
     except Exception:  # noqa: BLE001
         return clean
 
@@ -561,7 +619,17 @@ def _synthesize_pipeline(
     rate_eff = rate or skin_rate
 
     # Voice identity beats Systems engine pref (e.g. kokoro + GuyNeural mismatch).
-    if voice_ov and (
+    pocket_id = False
+    try:
+        from friday.voice.pocket import is_pocket_voice_id
+
+        pocket_id = bool(voice_ov and is_pocket_voice_id(voice_ov))
+    except Exception:  # noqa: BLE001
+        pocket_id = bool(voice_ov and voice_ov.lower().startswith("pk_"))
+
+    if pocket_id:
+        engine = "pocket"
+    elif voice_ov and (
         voice_ov in _KOKORO_VOICES or voice_ov.startswith(("af_", "bf_", "am_", "bm_"))
     ):
         engine = "kokoro"
@@ -574,6 +642,10 @@ def _synthesize_pipeline(
 
     def try_kokoro(v: str | None = voice_ov) -> tuple[bytes, str] | None:
         data = _kokoro_bytes(clean, rate=rate_eff, voice=v)
+        return (data, "audio/wav") if data else None
+
+    def try_pocket(v: str | None = voice_ov) -> tuple[bytes, str] | None:
+        data = _pocket_bytes(clean, rate=rate_eff, voice=v)
         return (data, "audio/wav") if data else None
 
     def try_piper() -> tuple[bytes, str] | None:
@@ -596,7 +668,12 @@ def _synthesize_pipeline(
         return None
 
     def try_character_chain() -> tuple[bytes, str] | None:
-        """Kokoro first (fluent offline), Edge only if still needed, then gender stand-in."""
+        """Pocket clone → Kokoro → Edge → gender stand-in."""
+        if pocket_id:
+            hit = try_pocket(voice_ov)
+            if hit:
+                return hit
+            return None
         for cand in (voice_ov, skin_voice):
             if cand and (
                 cand in _KOKORO_VOICES or cand.startswith(("am_", "bm_", "af_", "bf_"))
@@ -627,6 +704,8 @@ def _synthesize_pipeline(
         hit = try_character_chain()
         if hit:
             return hit
+        if pocket_id:
+            return b"", "text/plain"
         # Last resorts still avoid wrong-gender Kokoro default when male was requested
         male = voice_ov.startswith(("am_", "bm_")) or (
             "Neural" in voice_ov
@@ -660,6 +739,7 @@ def _synthesize_pipeline(
 
     # Forced single engine (Systems preview)
     forced = {
+        "pocket": [try_pocket],
         "kokoro": [try_kokoro],
         "piper": [try_piper],
         "edge": [try_edge],

@@ -69,7 +69,14 @@ def memory_overview(limit: int = 300) -> dict[str, Any]:
 
         for row in list_facts_rows(limit=limit):
             src = str(row.get("source") or "manual")
-            kind = {"auto": "learned", "computer_use": "desktop", "tool": "note", "manual": "note"}.get(src, "note")
+            kind = {
+                "auto": "learned",
+                "profile": "learned",
+                "computer_use": "desktop",
+                "tool": "note",
+                "manual": "note",
+                "research": "note",
+            }.get(src, "note")
             items.append({
                 "id": row["id"],
                 "collection": "owner_facts",
