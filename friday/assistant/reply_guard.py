@@ -108,6 +108,15 @@ _DUMP_PATTERNS = (
     r"(?i)\ba screenshot of (a |the )?(windows )?desktop\b",
     r"(?i)\blikely running (a )?linux\b",
     r"(?i)\busing wsl/docker\b",
+    # Fake media control — chat claiming playback without computer_use.
+    r"(?i)\bi('?m| am) playing (music|a (song|tune|track)|something)\b",
+    r"(?i)\bhere'?s a cozy tune\b",
+    r"(?i)\bi('?ll| will) open youtube music and start\b",
+    r"(?i)\bplaying music from youtube for you now\b",
+    # Hollow brush-off theater — never ship these as a real answer.
+    r"(?i)\bwhat'?s the next concrete step\b",
+    r"(?i)\bgive me the next concrete ask\b",
+    r"(?i)^\s*still here,\s+\w+\.\s*$",
     # Numbered analysis outline instead of a spoken answer.
     r"(?i)^\s*1\.\s*identify\b",
     r"(?i)^\s*1\.\s*analyze\b",
@@ -164,7 +173,12 @@ def looks_like_prompt_dump(reply: str) -> bool:
         r"no access to (?:your |the )?(?:desktop environment|process list|desktop)|"
         r"cannot verify .{0,80}(?:desktop environment|process list)|"
         r"because i (?:don'?t|do not) have access|"
-        r"in this chat channel"
+        r"in this chat channel|"
+        r"what'?s the next concrete step|"
+        r"give me the next concrete ask|"
+        r"i('?m| am) playing (music|a (song|tune|track)|something)|"
+        r"playing music from youtube for you now|"
+        r"here'?s a cozy tune"
         r")\b",
         t,
     ):
@@ -208,6 +222,11 @@ _FAKE_SIDE_EFFECT = re.compile(
     r"(on (your|the) desktop|ready on (your|the) desktop|saved)"
     r"|"
     r"(opened|launched|started)\b.{0,40}\bfreecad\b.{0,40}\b(and|&)\b.{0,40}\b(built|created|saved)"
+    r"|"
+    r"i('?m| am) playing (music|a (song|tune|track)|something)\b|"
+    r"playing music from youtube\b|"
+    r"i('?ll| will) open youtube music and start\b|"
+    r"here'?s a cozy tune\b"
     r")",
 )
 

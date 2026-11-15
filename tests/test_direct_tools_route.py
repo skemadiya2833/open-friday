@@ -64,6 +64,21 @@ def test_open_url_pattern(monkeypatch):
     assert opened == ["https://example.com"]
 
 
+def test_play_music_on_site_seeds_open(monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        "friday.calendar.create.open_in_chrome",
+        lambda u: opened.append(u) or {"opened": True, "browser": "chrome", "url": u},
+    )
+    r = DT.try_direct("play some music on music.youtube.com")
+    assert r.handled and r.ok and r.tool == "open_url_seed"
+    assert opened and "music.youtube.com" in opened[0]
+    opened.clear()
+    r2 = DT.try_direct("play a song on youtube music")
+    assert r2.handled and r2.tool == "open_url_seed"
+    assert opened and "music.youtube.com" in opened[0]
+
+
 def test_open_site_aliases_not_win_search(monkeypatch):
     opened = []
     monkeypatch.setattr(

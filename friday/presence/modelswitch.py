@@ -280,13 +280,40 @@ def current_models() -> dict[str, str]:
     }
 
 
+def is_model_status_ask(message: str) -> bool:
+    """Which model is running — not a request to switch."""
+    msg = normalize_model_utterance(message)
+    if not msg:
+        return False
+    if re.search(r"(?i)^\s*(switch|install|pull|load|set)\b", msg):
+        return False
+    return bool(
+        re.search(
+            r"(?i)\b(which|what)\s+(ai\s+|the\s+)?model\b|"
+            r"\bmodel\b.{0,64}\b(using|running|image|camera|vision|identification)\b|"
+            r"\b(are you|you(?:'re| are))\s+(actually\s+)?(using|running|passing)\b|"
+            r"\bpassing it to\b|"
+            r"\bimage identification\b|"
+            r"\bfor this image\b|"
+            r"\b(mcp|m\s*c\s*p)\b",
+            msg,
+        )
+    )
+
+
 def looks_like_model_switch(message: str) -> bool:
     """True when the utterance is about changing chat/vision models (not callsigns)."""
     msg = normalize_model_utterance(message)
     if not msg:
         return False
-    # Versioned tags anywhere: "qwen3.5", "qwen3.8-27b", "gemma4" — local switch, not web.
-    if re.search(r"(?i)\bsaluki\b", msg):
+    if is_model_status_ask(msg):
+        return False
+    # Bare "saluki" is a switch. Mentioning it inside "are you using saluki" is not.
+    if re.search(r"(?i)^\s*saluki[\w.:-]*\s*$", msg):
+        return True
+    if re.search(r"(?i)\bsaluki\b", msg) and re.search(
+        r"(?i)\b(switch|change|use|load|set|install|pull)\b", msg
+    ):
         return True
     if re.search(
         r"(?i)\b(qwen|gemma|llama|mistral|phi|deepseek|llava|minicpm)"
@@ -307,7 +334,7 @@ def looks_like_model_switch(message: str) -> bool:
 
 def looks_like_model_talk(message: str) -> bool:
     """Local model/Ollama talk — must never become a web research query."""
-    if looks_like_model_switch(message):
+    if is_model_status_ask(message) or looks_like_model_switch(message):
         return True
     msg = normalize_model_utterance(message)
     if not msg:

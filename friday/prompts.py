@@ -401,7 +401,8 @@ def camera_user_prompt(question: str, *, voice_mode: bool = False) -> str:
         "Webcam on the desk (not the desktop screen).\n"
         f"{fence}\n"
         f"Question: {q}\n"
-        "Answer as if speaking aloud about the frame: who/what is visible, posture, setting. "
+        "The person in frame is the owner at this desk. Address them as you / your — "
+        "never 'a man', 'a guy', or 'he'. Say what they are doing, their posture, and the room. "
         "The description is the whole reply — no step lists, no restating the question."
     )
     if voice_mode:

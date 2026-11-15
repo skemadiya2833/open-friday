@@ -41,6 +41,20 @@ def test_imperative_can_act():
     assert intent.skill_id == "computer_use"
 
 
+def test_play_music_on_youtube_acts_not_research():
+    from friday.assistant.intent import classify_intent
+
+    for msg in (
+        "play some music on music.youtube.com",
+        "play a song on youtube music",
+        "play music on spotify",
+    ):
+        intent = classify_intent(msg)
+        assert intent.mode == "act", msg
+        assert intent.skill_id == "computer_use", msg
+        assert "research" not in (intent.reason or "").lower(), msg
+
+
 def test_open_google_calendar_acts_not_research():
     from friday.assistant.intent import classify_intent
 

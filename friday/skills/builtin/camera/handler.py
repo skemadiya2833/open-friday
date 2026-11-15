@@ -224,8 +224,10 @@ class SkillHandler(Skill):
                         "but the description came back muddy. Ask once more."
                     )
             else:
+                from friday.camera.describe import address_owner_in_frame
                 from friday.humor import maybe_append_quip
 
+                clean = address_owner_in_frame(clean)
                 clean = maybe_append_quip(
                     clean,
                     user_text=ctx.message,

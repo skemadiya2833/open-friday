@@ -33,13 +33,21 @@ def _tool_name(server: str, tool: str) -> str:
 
 
 def resolve_command(cmd: str) -> str:
-    """PATH first, then venv Scripts, then known Cua install junction."""
+    """PATH first, then venv Scripts, ~/.local/bin (bsk), then known Cua install junction."""
+    # Absolute / relative path already on disk.
+    as_path = Path(cmd)
+    if as_path.is_file():
+        return str(as_path)
     found = shutil.which(cmd)
     if found:
         return found
     scripts = Path(sys.executable).parent
     for cand in (scripts / f"{cmd}.exe", scripts / cmd):
         if cand.exists():
+            return str(cand)
+    local_bin = Path.home() / ".local" / "bin"
+    for cand in (local_bin / f"{cmd}.exe", local_bin / cmd):
+        if cand.is_file():
             return str(cand)
     if cmd in ("cua-driver", "cua-driver.exe"):
         cua = Path.home() / "AppData/Local/Programs/Cua/cua-driver/bin/cua-driver.exe"

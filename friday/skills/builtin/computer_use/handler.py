@@ -60,7 +60,15 @@ class SkillHandler(Skill):
             ctx.emit("status", {"status": "acting"})
 
         direct = try_direct(msg)
-        if direct.handled:
+        seeded_open = False
+        if direct.handled and direct.tool == "open_url_seed":
+            # Opened the site already — keep going with vision to actually press play.
+            seeded_open = True
+            ctx.emit(
+                "activity",
+                {"step": "direct", "message": (direct.message or "Opened site…")[:80]},
+            )
+        elif direct.handled:
             # HTML / PowerShell / notepad — never seize the mouse. Final reply streams via done.
             if direct.tool == "shell_first":
                 ctx.emit("activity", {"step": "shell", "message": "Running PowerShell…"})
@@ -92,9 +100,17 @@ class SkillHandler(Skill):
 
         get_model_manager().ensure_loaded("vision")
         objective = ctx.message.strip()
+        if seeded_open:
+            objective = (
+                "The requested site is already open in the browser. "
+                "Do NOT open a new search or research page. "
+                "Look at the screen, dismiss any login/cookie walls if needed, "
+                "then start playback (click Play / a song / Home mix). "
+                f"Original ask: {objective}"
+            )
         from friday.agent.behavior import looks_multi_step, plan_preamble
 
-        if looks_multi_step(objective):
+        if looks_multi_step(objective) and not seeded_open:
             plan_note = plan_preamble(objective)
             ctx.emit("activity", {"step": "plan", "message": "Short plan before desktop steps…"})
             ctx.emit("thinking_set", {"text": plan_note[:600]})

@@ -2,9 +2,40 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from friday.prompts import camera_user_prompt
+
+
+def address_owner_in_frame(text: str) -> str:
+    """The desk camera is the owner's. Speak to him, not about a stranger."""
+    t = (text or "").strip()
+    if not t:
+        return t
+    t = re.sub(r"(?i)^a bearded man wearing\b", "You're wearing", t, count=1)
+    t = re.sub(r"(?i)^a bearded man\b", "You", t, count=1)
+    t = re.sub(
+        r"(?i)^a man with (?:a )?beard(?: and dark hair)?\b",
+        "You",
+        t,
+        count=1,
+    )
+    t = re.sub(r"(?i)^a man with dark hair and a beard\b", "You", t, count=1)
+    t = re.sub(r"(?i)^a man\b", "You", t, count=1)
+    t = re.sub(r"(?i)\ba bearded man\b", "you", t)
+    t = re.sub(r"(?i)\ba man with dark hair and a beard\b", "you", t)
+    t = re.sub(r"(?i)\ba man with (?:a )?beard(?: and dark hair)?\b", "you", t)
+    t = re.sub(r"(?i)\ba man\b", "you", t)
+    t = re.sub(r"(?i)\bhe appears to be\b", "you seem to be", t)
+    t = re.sub(r"(?i)\bhe (is|sits|wears|looks)\b", r"you \1", t)
+    t = re.sub(r"(?i)\byou is\b", "you are", t)
+    t = re.sub(r"(?i)\byou sits\b", "you sit", t)
+    t = re.sub(r"(?i)\byou wears\b", "you wear", t)
+    t = re.sub(r"(?i)\byou wearing\b", "you're wearing", t)
+    t = re.sub(r"(?i)(wearing [^.]{0,48}?) sits\b", r"\1, sitting", t)
+    t = re.sub(r"(?i)\bhis\b", "your", t)
+    return t[:1].upper() + t[1:] if t else t
 
 
 def fence_camera_prompt(question: str) -> str:

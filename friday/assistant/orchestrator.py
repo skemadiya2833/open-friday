@@ -276,6 +276,7 @@ def _handle_message(
         "chat": "Chatting…",
         "observe": "Looking at your screen…",
         "camera": "Looking through the camera…",
+        "cad": "Building it in FreeCAD…",
         "computer_use": "Controlling the desktop…",
         "memory": "Checking memory…",
         "research": "Researching…",
@@ -440,6 +441,8 @@ def _handle_message(
 _FAKE_PROMISE = re.compile(
     r"(?i)\b("
     r"i('?ll| will) (pull|bring|look|open|get|fetch|search|find|launch|navigate)|"
+    r"i('?ll| will) (model|build|design|make|create|run).{0,48}\b(freecad|cad|strip|part)\b|"
+    r"freecad is running|run the cad|"
     r"let me (pull|bring|look|open|get|fetch|search|find|launch)|"
     r"i('?m| am) (opening|launching|pulling|searching|looking|navigating)|"
     r"opening (a |the |your )?(browser|chrome|powershell|tab|window|site)|"
@@ -526,6 +529,15 @@ def _recover_action_objective(
     ):
         return message, "chat"
     blob = f"{message} {prior} {reply}".lower()
+    if re.search(
+        r"\b(freecad|free\s*cad|\bcad\b|mobius|morbius|m[oö]bius|keychain|key chain)\b",
+        blob,
+    ):
+        goal = message if re.search(
+            r"(?i)\b(m[oö]bius|morbius|keychain|key chain|strip|freecad|bracket|plate)\b",
+            message or "",
+        ) else prior
+        return (goal or message), "cad"
     if _fake_hardware_report(reply) or re.search(
         r"\b(system ?specs?|hardware|gpu|vram|ram|cpu|disk|nvme)\b",
         blob,

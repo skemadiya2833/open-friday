@@ -13,7 +13,10 @@ _GLITCH_RE = re.compile(
     r"i glitched on that|say it once more|blanked on that|"
     r"give me a second and say it again|"
     r"that turn came back empty|"
-    r"i'?m with you,\s+\w+\.\s+what do you need"
+    r"i'?m with you,\s+\w+\.\s+what do you need|"
+    r"what'?s the next concrete step|"
+    r"give me the next concrete ask|"
+    r"still here,\s+\w+\.\s+what'?s the next"
     r")\b"
 )
 
@@ -61,7 +64,10 @@ def _voice_pick_answer(owner: str) -> str:
 
 
 def _direct_answer(message: str, owner: str) -> str:
-    """Answer from facts when the model dumps — never ask them to resend."""
+    """Honest last resort when the model dump-retried and no tool skill can take over.
+
+    No hollow 'next concrete step' theater — only facts we can state without tools.
+    """
     m = (message or "").strip()
     low = m.lower()
     try:
@@ -78,58 +84,6 @@ def _direct_answer(message: str, owner: str) -> str:
             return _voice_pick_answer(owner)
     except Exception:  # noqa: BLE001
         pass
-    if re.search(r"(?i)\b(too dumb|bad reply|useless|glitch|smart enough|blanked)\b", low):
-        return f"Fair, {owner}. Still here — give me the next concrete ask and I'll act."
-    try:
-        from friday.assistant.intent import (
-            is_camera_look_utterance,
-            is_memory_utterance,
-            is_screen_look_utterance,
-            is_tasks_utterance,
-        )
-
-        if is_screen_look_utterance(m):
-            return f"Screen look belongs on the capture path, {owner}. Ask what's on my screen."
-        if is_camera_look_utterance(m):
-            return f"Camera look belongs on the capture path, {owner}. Ask look at me."
-        if is_memory_utterance(m):
-            return f"I'll check notes when that route runs, {owner}."
-        if is_tasks_utterance(m):
-            return f"Agenda and reminders go through the tasks path, {owner}."
-    except Exception:  # noqa: BLE001
-        pass
-    if re.search(r"(?i)\b(?:web\s?cams?|cameras?)\b", low):
-        return (
-            f"Webcam is local Systems gear, {owner}. "
-            "When it's on, ask look at me and I'll take a real frame."
-        )
-    if re.search(
-        r"(?i)\b(schedule|agenda|plan for today|on today|what.+today)\b",
-        low,
-    ):
-        return (
-            f"Today's agenda lives on the local plan board, {owner}. "
-            "Ask what's on schedule today, or tell me what to add."
-        )
-    if re.search(r"(?i)\b(pull(ed)? up|research|search|look(ed)? up|findings?)\b", low):
-        return (
-            f"I don't have that research locked in this turn, {owner}. "
-            "Name the topic and I'll search for real."
-        )
-    if re.search(r"(?i)\b(remember|memory|what do you (know|have))\b", low):
-        return f"Name the topic, {owner}, and I'll check notes for real."
-    if re.search(
-        r"(?i)\b(freecad|\.fcstd|fcstd|\bcad\b|cube|bracket|plate)\b|"
-        r"\b3\s*-?\s*d\s*(model|part|file)\b|"
-        r"\b(on (your|the) desktop)\b",
-        low,
-    ):
-        return (
-            f"I haven't run FreeCAD this turn, {owner}. "
-            "Name the part (for example: make a 40×30×10 plate in FreeCAD) and I'll use CAD."
-        )
-    if re.search(r"(?i)\bwhat am i doing\b", low):
-        return f"That needs a webcam frame, {owner}. Ask look at me."
     if re.search(
         r"(?i)\bwhat are you doing\b|"
         r"\bwhat('?s| is) up\b|"
@@ -139,8 +93,54 @@ def _direct_answer(message: str, owner: str) -> str:
         low,
     ):
         return f"Right here, {owner}."
-    # Never "say it again" / never empty brush-off theater.
-    return f"Still here, {owner}. What's the next concrete step?"
+    # Honest failure — never invent progress or ask them to invent a 'concrete step'.
+    return (
+        f"I couldn't form a clean reply to that, {owner}. "
+        "Nothing ran on the desktop this turn."
+    )
+
+
+def _try_tool_reroute(ctx: SkillContext) -> SkillResult | None:
+    """If the ask is a clear tool job, run that skill instead of a canned chat line."""
+    try:
+        from friday.assistant.intent import (
+            match_tool_fastpath,
+            _resolve_observe_answer_retry,
+        )
+        from friday.skills.registry import get_registry
+
+        fast = match_tool_fastpath(ctx.message) or _resolve_observe_answer_retry(
+            ctx.message, list(ctx.history or [])
+        )
+        if fast is None or fast.skill_id == "chat":
+            return None
+        target = get_registry().get(fast.skill_id)
+        if target is None:
+            return None
+        if (fast.objective or "").strip() and fast.objective.strip() != (
+            ctx.message or ""
+        ).strip():
+            ctx.message = fast.objective
+        ctx.emit(
+            "activity",
+            {
+                "step": "reroute",
+                "message": {
+                    "observe": "Looking at your screen…",
+                    "camera": "Looking through the camera…",
+                    "memory": "Checking memory…",
+                    "tasks": "Checking schedule…",
+                    "research": "Researching…",
+                    "cad": "Opening CAD…",
+                    "files": "Working with files…",
+                    "computer_use": "Working on the desktop…",
+                }.get(fast.skill_id, f"Running {fast.skill_id}…"),
+            },
+        )
+        return target.run(ctx)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Chat] recovery tool reroute skipped: {exc}")
+        return None
 
 
 class SkillHandler(Skill):
@@ -344,7 +344,14 @@ class SkillHandler(Skill):
                 ):
                     recovered = retry_text
                     break
-            reply = recovered or _direct_answer(ctx.message, who)
+            if recovered:
+                reply = recovered
+            else:
+                # Prefer actually doing the job over a hollow chat stub.
+                routed = _try_tool_reroute(ctx)
+                if routed is not None:
+                    return routed
+                reply = _direct_answer(ctx.message, who)
         else:
             reply, upgrades = _capture_upgrades(reply)
             reply = maybe_append_quip(

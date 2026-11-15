@@ -13,7 +13,7 @@ _IDENTITY_ASK = re.compile(
     r"i thought you (were|are)\s+(friday|jarvis|ultron|vision|karen|edith|piegi|an? ai)|"
     r"still (friday|jarvis|ultron|vision|karen|edith|piegi)\b|"
     r"you('?re| are) (friday|jarvis|ultron|vision|karen|edith|piegi|electron)|"
-    r"what callsign|which (mode|persona|callsign)"
+    r"what callsign|which (mode|persona|callsign)\b"
     r")"
 )
 

@@ -403,7 +403,7 @@ def _honest_react_fallback(message: str, *, allowed_tools: list[str]) -> str:
             pass
     return (
         f"I don't have a clean answer yet, {owner_name()}. "
-        "Say that again with one more detail and I'll take it from there."
+        "Nothing useful came back from tools this turn."
     )
 
 

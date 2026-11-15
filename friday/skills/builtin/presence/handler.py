@@ -50,8 +50,11 @@ _MODEL_SWITCH = re.compile(
     r"\b(?:switch|change)\b.{0,16}\bmodel\b.{0,16}\b([\w.:-]{2,40})\b",
 )
 _MODEL_STATUS = re.compile(
-    r"(?i)\bwhat\s+model\b|\bwhich\s+model\b|\bmodel\s+(?:are you|am i)\b|"
-    r"\b(?:current|active)\s+model\b",
+    r"(?i)\bwhat\s+model\b|\bwhich\s+model\b|\bmodel\s+(?:are you|am i|you are)\b|"
+    r"\b(?:current|active)\s+model\b|"
+    r"\b(are you|you are)\s+(?:actually\s+)?(?:using|running|passing)\b|"
+    r"\bpassing it to\b|\bimage identification\b|\bfor this image\b|"
+    r"\b(?:mcp|m\s*c\s*p)\b",
 )
 _PRESENCE_ON = re.compile(
     r"(?i)\b(?:turn\s+on|enable|start|activate)\b.{0,30}\b(?:camera\s+)?presence\b|"
@@ -112,8 +115,33 @@ class SkillHandler(Skill):
             from friday.presence.modelswitch import current_models
 
             m = current_models()
+            image_ask = bool(
+                re.search(r"(?i)image|camera|vision|frame|identif|passing", msg)
+            )
+            if image_ask:
+                reply = (
+                    f"The camera frame was read by {m['vision_model']}, {owner} — "
+                    f"local Ollama, not an MCP model. "
+                    f"Chat is {m['chat_model']}."
+                )
+            else:
+                reply = (
+                    f"Chat is {m['chat_model']}; vision is {m['vision_model']}, {owner}. "
+                    "Both local in Ollama."
+                )
+            try:
+                from friday.runtime.prefs import get as pref
+
+                if pref("desk_watch"):
+                    from friday.presence.smol_glance import presence_vlm_tag
+
+                    reply += (
+                        f" Idle glances, only when we're not talking, use {presence_vlm_tag()}."
+                    )
+            except Exception:  # noqa: BLE001
+                pass
             return SkillResult(
-                reply=f"Chat is on {m['chat_model']}; vision on {m['vision_model']}.",
+                reply=reply,
                 skill_id="presence",
                 metadata=m,
             )

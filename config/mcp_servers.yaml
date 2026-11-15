@@ -68,6 +68,46 @@ servers:
       confirm: [Click, Type, Scroll, Move, Shortcut, MultiSelect, MultiEdit, App, Clipboard, Notification, Scrape]
       dangerous: [FileSystem, Process, PowerShell, Registry]
 
+  browser_skill:
+    description: >-
+      Tencent BrowserSkill (bsk). Drive your logged-in Chrome/Edge via Agent Window —
+      navigate, snapshot, click, fill forms. Needs bsk CLI + BrowserSkill extension connected.
+      Install extension: Chrome Web Store hhcmgoofomhgciiibhipgmgkgnoenaoi or Edge Add-ons browserskill.
+    enabled: true
+    command: bsk
+    args:
+      - mcp
+    env: {}
+    startup_timeout_seconds: 60
+    call_timeout_seconds: 120
+    exclude_tools: []
+    trust_annotations: false
+    risk:
+      default: confirm
+      safe:
+        - bsk_session_list
+        - bsk_browsers
+        - bsk_doctor
+        - bsk_snapshot
+        - bsk_get_title
+        - bsk_get_url
+        - bsk_get_text
+        - bsk_screenshot
+      confirm:
+        - bsk_session_start
+        - bsk_session_stop
+        - bsk_navigate
+        - bsk_click
+        - bsk_type
+        - bsk_press
+        - bsk_scroll
+        - bsk_tab_borrow
+        - bsk_tab_return
+        - bsk_request_help
+        - bsk_evaluate
+        - bsk_get_html
+      dangerous: []
+
   cua:
     description: >-
       trycua Cua Driver (MIT). Background computer-use over MCP when cua-driver is installed.

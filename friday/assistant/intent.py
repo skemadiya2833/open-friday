@@ -158,7 +158,18 @@ _QUESTION = re.compile(
 _IMPERATIVE = re.compile(
     r"\b(open|launch|start|click|type|write|save|close|delete|install|download|"
     r"create|rename|move|copy|paste|run|execute|press|drag|scroll|"
-    r"show|display|put|bring up|pull up)\b",
+    r"show|display|put|bring up|pull up|play)\b",
+    re.IGNORECASE,
+)
+# "play some music on music.youtube.com" / "play a song on youtube" — desktop, not research.
+_PLAY_ON_SITE = re.compile(
+    r"\bplay\b.{0,80}\b(?:music|songs?|tracks?|playlist|radio|video)\b.{0,80}\b"
+    r"(?:on|at|via|using)\s+(?:https?://)?(?:www\.)?"
+    r"(?:music\.youtube\.com|youtube(?:\s*music)?|open\.spotify\.com|spotify|"
+    r"[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:/[^\s]*)?)\b|"
+    r"\bplay\b.{0,40}\b(?:on|at)\s+(?:https?://)?(?:www\.)?"
+    r"(?:music\.youtube\.com|youtube(?:\s*music)?|open\.spotify\.com|spotify)\b|"
+    r"\b(?:play|listen(?:\s+to)?)\b.{0,40}\b(?:youtube\s*music|music\.youtube)\b",
     re.IGNORECASE,
 )
 # "Put my system specs / resources / specification on screen" — act (direct tools → HTML).
@@ -435,6 +446,15 @@ def match_tool_fastpath(message: str) -> Intent | None:
             reason="fastpath: tasks",
             source="policy",
         )
+    if _PLAY_ON_SITE.search(msg):
+        return Intent(
+            mode="act",
+            skill_id="computer_use",
+            confidence=0.97,
+            objective=msg,
+            reason="fastpath: play media on site",
+            source="policy",
+        )
     # Research stays in the fuller deterministic path (topic / clarify / confirm
     # follow-ups). Fastpath here is only for skills that should never chat first.
     return None
@@ -636,6 +656,11 @@ def _deterministic_intent(
             source="policy",
         )
 
+    # "Did you do that / try again / put that on" after a part ask → CAD, not a promise.
+    cad_follow = _resolve_cad_followup(msg, history)
+    if cad_follow is not None:
+        return cad_follow
+
     # "Yes / do that / go ahead" → resolve prior ask and actually run a skill (never chat theater).
     follow = _resolve_confirm_followup(msg, history)
     if follow is not None:
@@ -714,6 +739,10 @@ def _deterministic_intent(
         r"\b(?:build|make|model|design|create)\b.{0,80}\b"
         r"(?:plate|bracket|flange|boss|pocket|cylinder|hex(?:agon)?|cube|box|sphere|solid)\b|"
         r"\b(?:make|build|create|model)\b.{0,40}\b(?:a\s+)?(?:cube|box|sphere|cylinder)\b|"
+        r"\b(?:m[oö]bius|morbius)\s+strip\b|"
+        r"\b(?:design|model|make|build|create|print)\b.{0,80}\b"
+        r"(?:m[oö]bius|morbius|key\s*chain|keychain)\b|"
+        r"\b(?:key\s*chain|keychain)\b.{0,60}\b(?:print|sell|cad|model|strip)\b|"
         r"\b(?:save|put|drop|create)\b.{0,60}\b(?:fcstd|\.fcstd|freecad|3\s*-?\s*d|cad)\b.{0,40}\b"
         r"(?:desktop|download)\b|"
         r"\b(?:fcstd|\.fcstd|freecad|3\s*-?\s*d\s*model|cad\s*(?:file|part))\b.{0,40}\b"
@@ -725,7 +754,13 @@ def _deterministic_intent(
         msg,
         re.IGNORECASE,
     ) and not re.search(
-        r"\b(filament|3d\s*print|printer|slicer|gcode|html(?:5)?|web\s*page|webpage|landing\s*page)\b",
+        r"\b(filament|slicer|gcode|html(?:5)?|web\s*page|webpage|landing\s*page)\b",
+        msg,
+        re.IGNORECASE,
+    ) and not re.search(
+        # Shopping for a machine — not "my printer is 180 mm, design the part".
+        r"\b(buy|price|cost|recommend|review|best)\b.{0,40}\b(printer|3d\s*print)\b|"
+        r"\b(printer|3d\s*print)\b.{0,40}\b(buy|price|filament|recommend)\b",
         msg,
         re.IGNORECASE,
     ):
@@ -967,10 +1002,22 @@ def _deterministic_intent(
             source="policy",
         )
 
+    # Play music/video on a named site → act (never web-research "YouTube Music tips").
+    if _PLAY_ON_SITE.search(msg):
+        return Intent(
+            mode="act",
+            skill_id="computer_use",
+            confidence=0.96,
+            objective=msg,
+            reason="deterministic: play media on site",
+            source="policy",
+        )
+
     # Clear imperative desktop task → act. Still runs through apply_policy.
     if _IMPERATIVE.search(msg) and re.search(
         r"\b(notepad|chrome|browser|file|folder|window|app|desktop|"
-        r"pc|computer|excel|word|discord|spotify|settings)\b",
+        r"pc|computer|excel|word|discord|spotify|settings|"
+        r"youtube|music\.youtube|netflix)\b",
         msg,
         re.IGNORECASE,
     ):
@@ -1615,6 +1662,48 @@ def _assistant_offered_research_topic(last_a: str) -> str:
     return ""
 
 
+_PART_DESIGN = re.compile(
+    r"(?i)\b(m[oö]bius|morbius|key\s*chain|keychain|freecad|free\s*c(?:ad|id)|\.fcstd)\b|"
+    r"\b(?:design|model|build|create|print)\b.{0,80}\b(?:strip|part|bracket|plate|keychain)\b"
+)
+_CAD_NUDGE = re.compile(
+    r"(?i)\b("
+    r"did you (?:do|make|build|create|model) (?:that|it)|"
+    r"try again|do it again|run (?:it|that|the cad) again|"
+    r"put that on|create (?:the|it|that)|build it|make it|"
+    r"i want you to create"
+    r")\b"
+)
+
+
+def _resolve_cad_followup(
+    msg: str, history: list[dict[str, str]] | None
+) -> Intent | None:
+    """Retry a part the owner already described instead of promising FreeCAD in chat."""
+    if not history or not _CAD_NUDGE.search(msg or ""):
+        return None
+    if _PART_DESIGN.search(msg or ""):
+        return None  # the utterance itself is the spec; the CAD rule handles it
+    spec = ""
+    for turn in reversed(history):
+        if turn.get("role") != "user":
+            continue
+        text = (turn.get("content") or "").strip()
+        if _PART_DESIGN.search(text):
+            spec = text
+            break
+    if not spec:
+        return None
+    return Intent(
+        mode="cad",
+        skill_id="cad",
+        confidence=0.96,
+        objective=spec,
+        reason="deterministic: retry the part already described",
+        source="policy",
+    )
+
+
 def _resolve_confirm_followup(
     msg: str, history: list[dict[str, str]] | None
 ) -> Intent | None:
@@ -1717,6 +1806,7 @@ def _resolve_confirm_followup(
 _DESKTOP_TARGET = re.compile(
     r"\b(notepad|chrome|edge|firefox|browser window|desktop|click|type in|"
     r"calendar|google calendar|"
+    r"youtube|music\.youtube|spotify|netflix|"
     r"open (the )?(chrome|browser|edge|notepad|calendar))\b",
     re.IGNORECASE,
 )
@@ -1763,15 +1853,27 @@ def classify_intent(
             data = None
 
         if not data:
-            # Safe fallback: never act without a successful classify
-            proposed = Intent(
-                mode="talk",
-                skill_id="chat",
-                confidence=0.3,
-                objective=message,
-                reason="fallback: classifier unavailable",
-                source="fallback",
-            )
+            # Classifier down — still honor clear tool fastpaths (play/open/look).
+            # Never invent "I'm playing music" via chat when we can open the site.
+            fast = match_tool_fastpath(message)
+            if fast is not None:
+                proposed = Intent(
+                    mode=fast.mode,
+                    skill_id=fast.skill_id,
+                    confidence=fast.confidence,
+                    objective=message,
+                    reason=f"fallback+{fast.reason}",
+                    source="policy",
+                )
+            else:
+                proposed = Intent(
+                    mode="talk",
+                    skill_id="chat",
+                    confidence=0.3,
+                    objective=message,
+                    reason="fallback: classifier unavailable",
+                    source="fallback",
+                )
         else:
             proposed = _normalize_proposed(data, message)
 

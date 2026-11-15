@@ -76,6 +76,9 @@ _OPEN_APP = re.compile(
 )
 _SITE_ALIASES = {
     "youtube": "https://www.youtube.com",
+    "youtube music": "https://music.youtube.com",
+    "youtubemusic": "https://music.youtube.com",
+    "music.youtube.com": "https://music.youtube.com",
     "google": "https://www.google.com",
     "gmail": "https://mail.google.com",
     "maps": "https://maps.google.com",
@@ -102,6 +105,11 @@ _SITE_ALIASES = {
     "firefox": "https://www.google.com",
     "browser": "https://www.google.com",
 }
+# "play some music on music.youtube.com" — open the site, then vision should click play.
+_PLAY_ON_SITE = re.compile(
+    r"(?i)^\s*(?:please\s+|hey\s+friday[,:]?\s*)?"
+    r"(?:play|listen(?:\s+to)?)\b(?P<body>.+?)\s*$",
+)
 _OPEN_FOLDER = re.compile(
     r"^\s*(?:please\s+)?(?:open|show)\s+(?:the\s+)?(?:folder|directory)\s+"
     r"(?P<path>\"[^\"]+\"|[A-Za-z]:\\[^\s]+|%USERPROFILE%[^\s]*|~[^\s]*)\s*$",
@@ -1053,11 +1061,59 @@ def _resolve_site_url(raw: str) -> str | None:
     return None
 
 
+def _play_on_site_url(objective: str) -> str | None:
+    """If this is 'play … on <site/url>', return the URL to open; else None."""
+    obj = (objective or "").strip()
+    m = _PLAY_ON_SITE.match(obj)
+    if not m:
+        return None
+    body = (m.group("body") or "").strip()
+    # Prefer explicit URL / domain in the utterance.
+    url_m = re.search(
+        r"(?i)(?:https?://|www\.)[^\s]+|"
+        r"\bmusic\.youtube\.com\b|"
+        r"\byoutube\.com(?:/[^\s]*)?|"
+        r"\bopen\.spotify\.com(?:/[^\s]*)?",
+        body,
+    )
+    if url_m:
+        return _resolve_site_url(url_m.group(0).rstrip(".,)!?]"))
+    # "… on youtube music" / "… on spotify"
+    on_m = re.search(
+        r"(?i)\b(?:on|at|via|using)\s+(?:the\s+)?"
+        r"(youtube\s*music|youtubemusic|youtube|spotify|netflix)\b",
+        body,
+    )
+    if on_m:
+        return _resolve_site_url(on_m.group(1))
+    # Bare "play youtube music" / "listen to youtube music"
+    bare = re.search(
+        r"(?i)\b(youtube\s*music|youtubemusic|music\.youtube\.com)\b",
+        body,
+    )
+    if bare:
+        return _resolve_site_url(bare.group(1))
+    return None
+
+
 def try_direct(objective: str, *, workspace: str | None = None,
                approve: Callable[[str, str], bool] | None = None) -> DirectResult:
     obj = (objective or "").strip()
     if not obj:
         return DirectResult(False)
+
+    play_url = _play_on_site_url(obj)
+    if play_url:
+        from friday.calendar.create import open_in_chrome
+
+        info = open_in_chrome(play_url)
+        browser = info.get("browser") or "browser"
+        return DirectResult(
+            True,
+            True,
+            f"Opened {play_url} in {browser}. Continuing to start playback.",
+            "open_url_seed",
+        )
 
     m = _OPEN_URL.match(obj)
     if m:
