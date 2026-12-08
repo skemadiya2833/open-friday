@@ -45,7 +45,7 @@ Default spoken address: **boss** (per-machine prefs). Maintainer in Cursor chats
 | Memory | Chroma + `nomic-embed-text` |
 | Voice | Whisper STT + Edge / Kokoro TTS (optional extras) |
 | Agent | Legacy screenshot loop or **hybrid** Windows-MCP |
-| CAD | FreeCAD + Taiga-S1 (opt-in Systems) |
+| CAD | FreeCAD + Taiga-S1 (opt-in Systems); optional **Sculta** MCP for fast agent mesh/CAD |
 | Package | `open-friday` **3.0.0** — CLI entry `friday` |
 
 ---
@@ -103,6 +103,8 @@ Clear asks skip LLM classify when possible:
 | Agenda / schedule list vs plan-my-day | `tasks` (`is_schedule_list_request` vs meta plan) |
 | Switch callsign / model | `presence` |
 | Act on the desktop | `computer_use` |
+| 3D part / flange / GLB·STL (Sculta on) | `sculta` |
+| FreeCAD / `.fcstd` / Taiga | `cad` |
 
 Pushback after a missed look re-triggers observe/camera — never a chat essay about tools being “unwired.”
 
@@ -138,6 +140,23 @@ Loopback-first; Host/Origin guard; passkey modes (`local` / `lan` / `remote`); t
 | Day plan vs schedule list | `friday/tasks/day_plan.py` |
 | Presence skins | `friday/presence/` |
 | HUD | `web/public/` |
+| FreeCAD / Taiga CAD | `friday/cad/`, `docs/design/freecad_taiga.md` |
+| Sculta MCP CAD | `config/mcp_servers.yaml` (`sculta`), `docs/design/sculta.md` |
+
+---
+
+## Optional CAD: Sculta
+
+[Sculta](https://github.com/wrong-nebula/sculta) (`sculta-3d` on npm) — ~1.7 MB Rust / ~0.8 MB WASM headless polyhedral CAD for agents. Four MCP tools (`eval`, `inspect`, `tx`, `export`); declarative `Sculta-Pipe`; GLB/STEP/3MF/STL + zero-GPU PNG/SVG.
+
+**Role in Friday:** fast agent mesh path beside FreeCAD+Taiga, not a replacement.
+
+| Ask | Backend |
+|-----|---------|
+| Flange / enclosure / bracket → GLB, STL, STEP, 3MF, preview PNG | **Sculta** MCP when `sculta_enabled` |
+| FreeCAD / `.fcstd` / PartDesign / Taiga | Existing **`cad`** skill |
+
+**Wire-up (opt-in):** Systems pref `sculta_enabled` / `FRIDAY_SCULTA` → starts `npx -y -p sculta-3d sculta-mcp`. Intent fastpath + skill `sculta` (`friday/sculta/`, `friday/skills/builtin/sculta/`) plan Sculta-Pipe and export under `data/workspace/cad/sculta/`. FreeCAD-named asks stay on `cad`. Needs Node 18+. **GPL-3.0-or-later** — wrap as MCP only; do not vendor source (`_vendor/sculta` gitignored). Design: [`docs/design/sculta.md`](docs/design/sculta.md).
 
 ---
 
@@ -150,6 +169,8 @@ Loopback-first; Host/Origin guard; passkey modes (`local` / `lan` / `remote`); t
 | [`docs/PERSONA.md`](docs/PERSONA.md) | Tone charter |
 | [`docs/PRESENCE.md`](docs/PRESENCE.md) | Skins / avatar |
 | [`docs/ENV_FLAGS.md`](docs/ENV_FLAGS.md) | Full env reference |
+| [`docs/design/freecad_taiga.md`](docs/design/freecad_taiga.md) | FreeCAD + Taiga CAD |
+| [`docs/design/sculta.md`](docs/design/sculta.md) | Optional Sculta MCP CAD |
 | [`models/README.md`](models/README.md) | Ollama tags + Saluki build |
 | [`docs/PHONE_SETUP.md`](docs/PHONE_SETUP.md) | LAN / TLS phone |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Dev workflow |

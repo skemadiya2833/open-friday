@@ -1,0 +1,22 @@
+id: sculta
+name: Sculta (agent CAD)
+description: >-
+  Fast watertight mesh/CAD via Sculta MCP (Sculta-Pipe). Prefer when Systems
+  Sculta MCP is on and the owner wants GLB/STL/STEP/3MF/preview — not FreeCAD
+  PartDesign / .FCStd. Complements the FreeCAD (Taiga) cad skill.
+triggers:
+  - sculta
+  - glb
+  - stl export
+  - 3mf
+  - mesh cad
+  - make a flange
+  - make a bracket
+  - 3d model
+tools: []
+priority: 89
+requires_vision: false
+enabled: true
+system_overlay: |
+  You build parts with Sculta-Pipe (mm). Never claim a file was saved unless
+  the Sculta skill finished a build this turn. FreeCAD / .FCStd asks go to cad.

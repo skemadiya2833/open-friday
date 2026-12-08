@@ -148,3 +148,28 @@ servers:
       safe: [mobile_get_device_state, mobile_inspect_trace, mobile_diagnose, mobile_manage_task]
       confirm: [mobile_run_task]
       dangerous: []
+
+  sculta:
+    description: >-
+      Sculta (GPL-3.0-or-later) — ~1.7 MB / WASM headless polyhedral CAD for agents.
+      Enable via Systems → CAD → Sculta MCP (sculta_enabled). Needs Node 18+ (npx sculta-3d).
+      Four tools: eval, inspect, tx, export. Complements FreeCAD+Taiga; does not replace it.
+      Source is not vendored; runtime is npm package sculta-3d.
+    enabled: false
+    command: npx
+    args:
+      - -y
+      - -p
+      - sculta-3d
+      - sculta-mcp
+    env: {}
+    startup_timeout_seconds: 120
+    call_timeout_seconds: 60
+    exclude_tools: []
+    trust_annotations: false
+    risk:
+      # Skill owns workspace paths under data/workspace/cad/sculta — eval/export are the product.
+      default: confirm
+      safe: [inspect, eval, export]
+      confirm: [tx]
+      dangerous: []

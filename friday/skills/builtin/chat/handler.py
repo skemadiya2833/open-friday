@@ -132,6 +132,7 @@ def _try_tool_reroute(ctx: SkillContext) -> SkillResult | None:
                     "tasks": "Checking schedule…",
                     "research": "Researching…",
                     "cad": "Opening CAD…",
+                    "sculta": "Opening Sculta…",
                     "files": "Working with files…",
                     "computer_use": "Working on the desktop…",
                 }.get(fast.skill_id, f"Running {fast.skill_id}…"),
@@ -209,6 +210,7 @@ class SkillHandler(Skill):
                         "tasks": "Checking schedule…",
                         "research": "Researching…",
                         "cad": "Opening CAD…",
+                        "sculta": "Opening Sculta…",
                         "files": "Working with files…",
                         "computer_use": "Working on the desktop…",
                     }

@@ -27,6 +27,7 @@ Browser / tray  ──HTTP/SSE/WS──►  FastAPI (friday/server)
 | Skills & tools | `friday/skills`, `friday/tools` | Skill router (observe/camera/…), policy-gated tools |
 | Presence | `friday/presence`, `friday/avatar` | Callsign skins, model switch, camera presence, lipsync |
 | CAD (optional) | `friday/cad`, skill `cad` | FreeCAD builds via Taiga-S1 planner→executor |
+| Sculta CAD (optional) | MCP `sculta` | Fast agent mesh/CAD via `sculta-3d` (`sculta_enabled`); see `docs/design/sculta.md` |
 | Agent | `friday/agent`, `friday/vision`, `friday/actions` | Desktop automation loop |
 | Hybrid backend | `friday/agent/hybrid.py`, MCP | UIA-first with vision fallback |
 | Models | `friday/models` | Ollama client, ModelManager, resident `num_ctx` |

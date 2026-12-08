@@ -120,6 +120,7 @@ Everyday knobs (persona, **chat/vision Ollama tags**, agent backend, tools-first
 | FRIDAY_CAMERA_INDEX | `0` | Default OpenCV device index (Systems UI pick overrides via `data/camera_prefs.json`) |
 | FRIDAY_CAMERA_ARM_TTL | `300` | Arm grant TTL in seconds (30–3600) |
 | FRIDAY_CAD | `off` | Fallback only — prefer Systems → CAD (`cad_enabled`) |
+| FRIDAY_SCULTA | `off` | Start Sculta MCP (`sculta-3d` via npx); Systems pref `sculta_enabled` |
 | FREECAD_INSTALL | `C:\Program Files\FreeCAD 1.1` | Fallback FreeCAD root; Systems pref `freecad_install` wins |
 | FREECAD_S1_REPO | _(empty)_ | Fallback biome-s1 path; default vendor under `data/vendor/biome-s1` |
 | FREECAD_S1_MODEL | `shhivv/taiga-s1` | Hugging Face id or local weights dir |

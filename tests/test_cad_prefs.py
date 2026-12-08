@@ -15,6 +15,7 @@ def test_cad_keys_in_schema():
         "freecad_s1_python",
         "freecad_s1_model",
         "freecad_s1_port",
+        "sculta_enabled",
     ):
         assert key in prefs.SCHEMA
         assert prefs.SCHEMA[key]["group"] == "cad"

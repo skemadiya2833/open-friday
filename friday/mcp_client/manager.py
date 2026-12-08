@@ -179,6 +179,8 @@ class McpManager:
                 pref_on.add("cua")
             if pref_get("artemis_enabled"):
                 pref_on.add("artemis")
+            if pref_get("sculta_enabled"):
+                pref_on.add("sculta")
         except Exception:  # noqa: BLE001
             pass
         started = []

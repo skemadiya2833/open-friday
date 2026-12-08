@@ -88,3 +88,6 @@ scripts/hotkey_collision_check.py
 # Design research dumps
 docs/research/diag_chrome/*.txt
 .cursor/
+
+# Local third-party study clones (e.g. GPL Sculta) — never commit
+_vendor/

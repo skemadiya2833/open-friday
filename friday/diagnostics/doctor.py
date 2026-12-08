@@ -263,6 +263,7 @@ def _check_channels() -> Check:
         hub = bool(pref_get("skill_hub_fetch"))
         cua = bool(pref_get("cua_enabled"))
         artemis = bool(pref_get("artemis_enabled"))
+        sculta = bool(pref_get("sculta_enabled"))
         detail = {
             "telegram_enabled": tg_on,
             "telegram_token_set": bool(token),
@@ -270,6 +271,7 @@ def _check_channels() -> Check:
             "skill_hub_fetch": hub,
             "cua_enabled": cua,
             "artemis_enabled": artemis,
+            "sculta_enabled": sculta,
         }
         if tg_on and not token:
             return Check("channels", "warn", "Telegram enabled but bot token not set (Systems)", detail)
@@ -289,6 +291,8 @@ def _check_channels() -> Check:
             bits.append("cua on")
         if artemis:
             bits.append("artemis on")
+        if sculta:
+            bits.append("sculta on")
         msg = "Channels: " + (", ".join(bits) if bits else "all optional remotes off (safe)")
         return Check("channels", "pass", msg, detail)
     except Exception as exc:  # noqa: BLE001
@@ -365,6 +369,27 @@ def _check_artemis() -> Check:
             detail,
         )
     return Check("artemis", "pass", f"Artemis ready ({root})", detail)
+
+
+def _check_sculta() -> Check:
+    try:
+        from friday.runtime.prefs import get as pref_get
+
+        want = bool(pref_get("sculta_enabled"))
+    except Exception:  # noqa: BLE001
+        want = False
+    npx = bool(shutil.which("npx"))
+    detail = {"sculta_enabled": want, "npx_on_path": npx}
+    if not want:
+        return Check("sculta", "pass", "Sculta MCP not required (pref off)", detail)
+    if not npx:
+        return Check(
+            "sculta",
+            "warn",
+            "Sculta enabled — Node/npx missing (install Node 18+ for sculta-3d MCP)",
+            detail,
+        )
+    return Check("sculta", "pass", "Sculta MCP enabled (npx available)", detail)
 
 
 def _check_camera() -> Check:
@@ -552,6 +577,7 @@ def run_doctor(*, probe_hardware: bool = True) -> dict[str, Any]:
     checks.append(_check_channels())
     checks.append(_check_cua_binary())
     checks.append(_check_artemis())
+    checks.append(_check_sculta())
 
     next_steps = _build_next_steps(checks, required, missing if up else dict(required))
 

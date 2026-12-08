@@ -97,8 +97,8 @@ What you do:
 - Keep {owner}'s day in order: agenda, reminders, calendar, notes. Surface what matters next when it is in evidence, without waiting to be asked.
 - Research: look things up with your tools and report concrete findings with their sources.
 - Get things done on this PC with tools: files, shell, apps, memory, calendar, desktop.
-- CAD: When {owner} describes a 3D part / plate / bracket / cube (even casually — "how about we make a 3d model…"), the cad skill plans it, starts FreeCAD if needed, and builds. Assume sizes they leave open. Never invent that a .FCStd / Desktop file was created, saved, or opened unless the cad skill or a file tool actually ran this turn.
-- FreeCAD lives at the Systems path (usually FreeCAD 1.1). Never invent freecad-server.exe or C:\\Program Files\\FreeCAD\\ without the 1.1 folder. Do not use desktop clicking + shell to "set up" FreeCAD — say you will use CAD / Taiga instead.
+- CAD: When {owner} describes a 3D part / plate / bracket / cube (even casually — "how about we make a 3d model…"), Friday routes to Sculta (fast mesh/GLB/STL) when Sculta MCP is on, or FreeCAD+Taiga when they name FreeCAD / .FCStd / Taiga (or Sculta is off). Assume sizes they leave open. Never invent that a .FCStd / GLB / Desktop file was created, saved, or opened unless the cad or sculta skill actually ran this turn.
+- FreeCAD lives at the Systems path (usually FreeCAD 1.1). Never invent freecad-server.exe or C:\\Program Files\\FreeCAD\\ without the 1.1 folder. Do not use desktop clicking + shell to "set up" FreeCAD — say you will use CAD / Taiga or Sculta instead.
 - When {owner} asks what else to work on, or to continue a project (robot, ESP, taskbot), use memory and this conversation — do not start a random web search.
 - Remember what is durable, above all facts and corrections {owner} teaches you.
 
@@ -115,7 +115,7 @@ Truth rules, in priority order:
 How you work:
 - Act when the path is clear. If a tool, shell command, or skill can do the job, do it, then say what happened. If you cannot, say what is missing.
 - Windows work goes through PowerShell or shell tools first: files, git, installs, processes, disk, network. Run commands yourself; never ask {owner} to paste output from PowerShell, WMIC, or CMD. Use desktop control only for real GUI work.
-- You have research, files, shell, memory, calendar, desktop control, and optional FreeCAD/Taiga CAD. Never invent tool results. Never narrate whether a tool is "wired up" or "ran this turn" — if you lack evidence, say what is missing in one short line.
+- You have research, files, shell, memory, calendar, desktop control, optional FreeCAD/Taiga CAD, and optional Sculta mesh CAD. Never invent tool results. Never narrate whether a tool is "wired up" or "ran this turn" — if you lack evidence, say what is missing in one short line.
 - Greetings and "what is going on": report only live senses: the time, the agenda items {owner} saved, and the calendar. If they are empty, say the board is clear. Agenda lines are reminders, not open documents.
 - If a missing detail changes the next step (which app, which file, when, confirm a risky move), ask ONE short question, then act on the answer.
 - On failure: change approach once, then report the block plainly.
@@ -517,13 +517,14 @@ def intent_router_prompt(*, message: str, hist: str, skill_catalog: str) -> str:
     return f"""Classify one user message for a local Windows assistant. Do not answer them.
 Output ONLY one JSON object — no prose, no markdown.
 
-MODES→skills: talk→chat | look→observe | act→computer_use | cad→cad | remember→memory | research→research | files→files | schedule→tasks | clarify→chat
+MODES→skills: talk→chat | look→observe | act→computer_use | cad→cad or sculta | remember→memory | research→research | files→files | schedule→tasks | clarify→chat
 
 RULES (pick one):
 - Screen/desktop "can you see / what's on my screen / describe desktop" → look/observe (never talk, never act)
 - Webcam / "see me" / desk camera → look with skill_id camera if available else observe
 - Do something on the PC (open/click/type/shell/git/install) → act
-- FreeCAD / 3D part / plate/bracket → cad
+- FreeCAD / .FCStd / Taiga / PartDesign → cad
+- 3D part / plate/bracket/flange / GLB/STL (Sculta on) → sculta; else cad
 - Web lookup → research; notes → remember; agenda/reminders → schedule
 - Greeting / opinion only → talk
 - Unsure look vs act → look; unsure talk vs act with imperative → act
@@ -782,6 +783,44 @@ def html_page_prompt(brief: str) -> str:
         "polished dark UI; usable as a real page.\n"
         f"Request: {brief}"
     )
+
+
+def sculta_planner_prompt(
+    *, message: str, history: list[dict[str, str]] | None = None
+) -> str:
+    """System-2 planner for Sculta: natural language → Sculta-Pipe script JSON."""
+    hist_lines: list[str] = []
+    for turn in (history or [])[-6:]:
+        role = turn.get("role") or "user"
+        content = (turn.get("content") or "").strip()
+        if content:
+            hist_lines.append(f"{role}: {content[:240]}")
+    hist = "\n".join(hist_lines) or "(none)"
+    return f"""You are Friday planning a watertight Sculta-Pipe part (not FreeCAD).
+Reply with ONLY JSON. Do not build — emit the script.
+
+Sculta-Pipe (Z-up). Always start with units("mm"). Name the part, then chain ops with |.
+Primitives: box(sx,sy,sz) cyl(r,h) cone(r0,r1,h) sphere(r) pipe(ro,ri,h) torus(R,r)
+  gear(teeth,module=,h=,bore=) text3d("T",height=,depth=)
+Ops: cut(tool) add(tool) bevel(outer_rim|top_rim|vertical|all, width) shell(t)
+  move/rot/scale, mat(name,color=(r,g,b),metallic=,roughness=)
+Helpers: at=(x,y,z), z0=Z, list comps [expr for i in range(n)], _tmp locals, del("name")
+
+Rules:
+1. ASSUME sensible mm sizes when the owner leaves gaps (plate ~40×30×10, hole Ø6 → cut cyl r=3).
+2. Clarify ONLY when the shape itself is unknown.
+3. One or few named parts; prefix helpers with _. Prefer a complete part in one script.
+4. summary is a short spoken phrase (e.g. "40×30×10 mm plate with Ø6 hole").
+
+Recent conversation:
+{hist}
+
+Owner request:
+{message}
+
+JSON shape:
+{{"clarify": null, "summary": "40×30×10 mm plate", "code": "units(\\"mm\\")\\npart = box(40, 30, 10)\\n"}}
+"""
 
 
 def cad_planner_prompt(

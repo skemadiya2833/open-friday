@@ -44,10 +44,17 @@ def test_asking_which_model_is_status_not_a_switch():
     assert looks_like_model_switch("saluki")
 
 
-def test_mobius_for_a_printer_is_cad_not_chat():
+def test_mobius_for_a_printer_is_cad_not_chat(tmp_path, monkeypatch):
+    import friday.runtime.prefs as prefs
+
+    monkeypatch.setattr(prefs, "_path", lambda: tmp_path / "runtime_prefs.json")
+    prefs.clear_cache()
+    prefs.update({"sculta_enabled": False})
+
     from friday.assistant.intent import classify_intent
 
     intent = classify_intent(MOBIUS)
+    assert intent.mode == "cad"
     assert intent.skill_id == "cad", (intent.skill_id, intent.reason)
 
     again = (
@@ -55,10 +62,17 @@ def test_mobius_for_a_printer_is_cad_not_chat():
         "morbius strip for me I want to make a keychain out of it and sell"
     )
     intent = classify_intent(again)
+    # ASR "free CD" / "free cat" → FreeCAD backend even if Sculta is available.
     assert intent.skill_id == "cad", (intent.skill_id, intent.reason)
 
 
-def test_did_you_and_try_again_rerun_the_part():
+def test_did_you_and_try_again_rerun_the_part(tmp_path, monkeypatch):
+    import friday.runtime.prefs as prefs
+
+    monkeypatch.setattr(prefs, "_path", lambda: tmp_path / "runtime_prefs.json")
+    prefs.clear_cache()
+    prefs.update({"sculta_enabled": False})
+
     from friday.assistant.intent import classify_intent
 
     history = [
@@ -67,17 +81,24 @@ def test_did_you_and_try_again_rerun_the_part():
     ]
     for msg in ("Did you do that", "Yeah put that on", "Editing try again"):
         intent = classify_intent(msg, history=history)
-        assert intent.skill_id == "cad", (msg, intent.skill_id, intent.reason)
+        assert intent.skill_id in {"cad", "sculta"}, (msg, intent.skill_id, intent.reason)
+        assert intent.mode == "cad"
         assert "morbius" in intent.objective.lower()
 
 
-def test_freecad_promise_is_a_fake_action():
+def test_freecad_promise_is_a_fake_action(tmp_path, monkeypatch):
+    import friday.runtime.prefs as prefs
+
+    monkeypatch.setattr(prefs, "_path", lambda: tmp_path / "runtime_prefs.json")
+    prefs.clear_cache()
+    prefs.update({"sculta_enabled": False})
+
     from friday.assistant.orchestrator import _fake_action_promise, _recover_action_objective
 
     reply = "I'll model it in FreeCAD now."
     assert _fake_action_promise(reply, MOBIUS)
     goal, skill = _recover_action_objective(MOBIUS, [], reply)
-    assert skill == "cad"
+    assert skill in {"cad", "sculta"}
     assert "morbius" in goal.lower()
     assert _fake_action_promise("FreeCAD is running now, honey.", "Yeah put that on")
     assert _fake_action_promise("I'll run the CAD skill again.", "try again")

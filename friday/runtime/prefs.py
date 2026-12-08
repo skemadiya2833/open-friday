@@ -288,6 +288,19 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "label": "Taiga socket port",
         "help": "Local FreeCAD GUI server port (default 8765).",
     },
+    "sculta_enabled": {
+        "kind": "bool",
+        "default": False,
+        "env": "FRIDAY_SCULTA",
+        "group": "cad",
+        "label": "Sculta MCP (agent CAD)",
+        "help": (
+            "Start Sculta (sculta-3d via npx) as an MCP server for fast watertight mesh/CAD — "
+            "GLB/STEP/3MF/STL + studio PNG/SVG. Complements FreeCAD+Taiga. Needs Node 18+. "
+            "GPL-3.0-or-later runtime; not vendored. Off by default."
+        ),
+        "restart": True,
+    },
     # --- Channels / integrations (phone Control Center + optional Telegram) ---
     "telegram_enabled": {
         "kind": "bool",
@@ -408,7 +421,7 @@ _GROUPS = [
     ("voice", "Voice"),
     ("models", "Models"),
     ("perf", "Performance"),
-    ("cad", "CAD / FreeCAD"),
+    ("cad", "CAD / FreeCAD / Sculta"),
     ("channels", "Channels / integrations"),
 ]
 

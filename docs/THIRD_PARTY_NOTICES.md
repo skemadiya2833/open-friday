@@ -48,6 +48,12 @@ or <http://www.apache.org/licenses/LICENSE-2.0>.
 - **License:** Apache License 2.0 (includes third_party notices upstream)
 - **Use in Friday:** Optional MCP server `artemis` in `config/mcp_servers.yaml`, gated by Systems pref `artemis_enabled`. Friday clones into `data/vendor/artemis` on enable (not checked into this repo). Needs ADB + Android device/emulator and a multimodal API key (`GOOGLE_API_KEY` / `GEMINI_API_KEY`). Launcher: `scripts/artemis_mcp.py`.
 
+## Sculta (GPL-3.0-or-later) — wrapped MCP
+
+- **Project:** [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta) · npm [`sculta-3d`](https://www.npmjs.com/package/sculta-3d)
+- **License:** GNU GPL v3.0 or later
+- **Use in Friday:** Optional MCP server `sculta` in `config/mcp_servers.yaml`, gated by Systems pref `sculta_enabled` / `FRIDAY_SCULTA`. Friday does **not** vendor Sculta source; runtime is `npx -y -p sculta-3d sculta-mcp` (Node 18+). Complements FreeCAD+Taiga for agent-native mesh/CAD. Design: `docs/design/sculta.md`.
+
 ## OpenClaw / ClawHub / Hermes Agent — skill format (MIT / check per-skill)
 
 - **Projects:** [openclaw/openclaw](https://github.com/openclaw/openclaw), [clawhub.ai](https://clawhub.ai), [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)

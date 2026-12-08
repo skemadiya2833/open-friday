@@ -275,7 +275,7 @@ def _normalize_proposed(data: dict[str, Any], message: str) -> Intent:
         skill = expected
     if mode == "act" and skill != "computer_use":
         skill = "computer_use"
-    if mode == "cad" and skill != "cad":
+    if mode == "cad" and skill not in {"cad", "sculta"}:
         skill = "cad"
     if mode == "look" and skill not in {"observe", "camera"}:
         skill = "observe"
@@ -564,10 +564,21 @@ def apply_policy(intent: Intent, message: str) -> Intent:
                     raw=intent.raw,
                 )
 
+    # CAD mode: prefer Sculta when enabled unless FreeCAD / FCStd / Taiga is explicit.
+    if intent.mode == "cad" or intent.skill_id in {"cad", "sculta"}:
+        want = _cad_skill_id(msg)
+        if intent.skill_id != want:
+            intent.skill_id = want
+            intent.mode = "cad"
+            intent.reason += f"; policy: cad backend → {want}"
+            intent.source = "policy"
+
     # Ensure skill exists / enabled
     skill = get_registry().get(intent.skill_id)
     if skill is None or not skill.manifest.enabled:
-        intent.skill_id = _MODE_TO_SKILL.get(intent.mode, "chat")
+        # Sculta skill missing → FreeCAD path; never drop CAD entirely when mode is cad.
+        fallback = "cad" if intent.mode == "cad" else _MODE_TO_SKILL.get(intent.mode, "chat")
+        intent.skill_id = fallback
         intent.reason += "; policy: skill missing → remapped"
         intent.source = "policy"
 
@@ -721,29 +732,32 @@ def _deterministic_intent(
                     source="policy",
                 )
 
-    # Conversational CAD: "make a 3d model…", plates/brackets with sizes, FreeCAD/Taiga.
+    # Conversational CAD: "make a 3d model…", plates/brackets with sizes, FreeCAD/Taiga/Sculta.
     # Before HTML "build a page" / research. Skip filament / slicer shopping.
     # Also catch short solids ("make a cube") — otherwise chat invents .FCStd / desktop saves.
+    # Sculta (when enabled) handles mesh/GLB/STL asks; FreeCAD when named or Sculta off.
     if re.search(
         # ASR: "free CID" / "free cad" → FreeCAD
-        r"\b(freecad|free\s*c(?:ad|id)|free\s*cad|freecid|taiga(?:-s1)?|biome-s1|\.?fcstd)\b|"
-        r"\b(?:set\s*up|setup|enable|disable|launch|start)\b.{0,40}\b(?:cad|freecad|taiga)\b|"
-        r"\b(?:cad|freecad|taiga|free\s*c(?:ad|id))\b.{0,40}\b"
+        r"\b(freecad|free\s*c(?:ad|id)|free\s*cad|freecid|taiga(?:-s1)?|biome-s1|\.?fcstd|sculta)\b|"
+        r"\b(?:set\s*up|setup|enable|disable|launch|start)\b.{0,40}\b(?:cad|freecad|taiga|sculta)\b|"
+        r"\b(?:cad|freecad|taiga|sculta|free\s*c(?:ad|id))\b.{0,40}\b"
         r"(?:set\s*up|setup|status|enable|disable|launch|open(?:ed)?|server)\b|"
         r"\b(?:3\s*-?\s*d|3d|cad)\s*(?:model|part|solid|object|file)\b|"
-        r"\b(?:make|build|model|design|sketch|create|save)\b.{0,40}\b(?:a\s+)?(?:3\s*-?\s*d|3d)\s*(?:model|part|file)?\b|"
+        r"\b(?:make|build|model|design|sketch|create|save|export)\b.{0,40}\b(?:a\s+)?(?:3\s*-?\s*d|3d)\s*(?:model|part|file)?\b|"
         r"\b(?:how about|let'?s|can we|could we|we (?:should|could)|i want)\b.{0,80}\b"
         r"(?:3\s*-?\s*d|3d|cad|model|plate|bracket|flange|part|cube|box|sphere)\b|"
         r"\b(?:build|make|model|design|sketch|create|save)\b.{0,80}\b(?:in\s+)?freecad\b|"
         r"\b(?:cad|partdesign|part\s*design)\b.{0,60}\b(?:part|plate|bracket|flange|model)\b|"
-        r"\b(?:build|make|model|design|create)\b.{0,80}\b"
-        r"(?:plate|bracket|flange|boss|pocket|cylinder|hex(?:agon)?|cube|box|sphere|solid)\b|"
+        r"\b(?:build|make|model|design|create|export)\b.{0,80}\b"
+        r"(?:plate|bracket|flange|boss|pocket|cylinder|hex(?:agon)?|cube|box|sphere|solid|"
+        r"\.?glb|\.?stl|\.?step|\.?3mf)\b|"
         r"\b(?:make|build|create|model)\b.{0,40}\b(?:a\s+)?(?:cube|box|sphere|cylinder)\b|"
         r"\b(?:m[oö]bius|morbius)\s+strip\b|"
         r"\b(?:design|model|make|build|create|print)\b.{0,80}\b"
         r"(?:m[oö]bius|morbius|key\s*chain|keychain)\b|"
         r"\b(?:key\s*chain|keychain)\b.{0,60}\b(?:print|sell|cad|model|strip)\b|"
-        r"\b(?:save|put|drop|create)\b.{0,60}\b(?:fcstd|\.fcstd|freecad|3\s*-?\s*d|cad)\b.{0,40}\b"
+        r"\b(?:save|put|drop|create|export)\b.{0,60}\b(?:fcstd|\.fcstd|freecad|3\s*-?\s*d|cad|"
+        r"\.?glb|\.?stl|\.?step|\.?3mf)\b.{0,40}\b"
         r"(?:desktop|download)\b|"
         r"\b(?:fcstd|\.fcstd|freecad|3\s*-?\s*d\s*model|cad\s*(?:file|part))\b.{0,40}\b"
         r"(?:on\s+(?:my\s+)?desktop|to\s+(?:my\s+)?desktop)\b|"
@@ -764,12 +778,13 @@ def _deterministic_intent(
         msg,
         re.IGNORECASE,
     ):
+        skill = _cad_skill_id(msg)
         return Intent(
             mode="cad",
-            skill_id="cad",
+            skill_id=skill,
             confidence=0.95,
             objective=msg,
-            reason="deterministic: conversational cad / freecad",
+            reason=f"deterministic: conversational cad → {skill}",
             source="policy",
         )
 
@@ -1663,8 +1678,10 @@ def _assistant_offered_research_topic(last_a: str) -> str:
 
 
 _PART_DESIGN = re.compile(
-    r"(?i)\b(m[oö]bius|morbius|key\s*chain|keychain|freecad|free\s*c(?:ad|id)|\.fcstd)\b|"
-    r"\b(?:design|model|build|create|print)\b.{0,80}\b(?:strip|part|bracket|plate|keychain)\b"
+    r"(?i)\b(m[oö]bius|morbius|key\s*chain|keychain|freecad|free\s*c(?:ad|id)|\.fcstd|sculta)\b|"
+    r"\b(?:design|model|build|make|create|print)\b.{0,80}\b(?:strip|part|bracket|plate|flange|keychain|cube|box)\b|"
+    r"\b\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\b.{0,40}\b"
+    r"(?:plate|box|block|bracket|flange|mm)\b"
 )
 _CAD_NUDGE = re.compile(
     r"(?i)\b("
@@ -1674,6 +1691,38 @@ _CAD_NUDGE = re.compile(
     r"i want you to create"
     r")\b"
 )
+_FREECAD_EXPLICIT = re.compile(
+    # ASR: "free CID" / "free CD" / "free cat" → FreeCAD
+    r"(?i)\b(freecad|free\s*c(?:ad|id|d|at)|free\s*cad|freecid|taiga(?:-s1)?|biome-s1|\.?fcstd|"
+    r"partdesign|part\s*design)\b|"
+    r"[A-Za-z]:\\[^\n]{0,80}FreeCAD|"
+    r"\bin\s+freecad\b"
+)
+_SCULTA_EXPLICIT = re.compile(
+    r"(?i)\bsculta\b|\b(?:export|save|write)\b.{0,40}\b(?:\.?glb|\.?stl|\.?step|\.?3mf|\.?svg)\b|"
+    r"\b(?:\.?glb|\.?stl|\.?step|\.?3mf)\b"
+)
+
+
+def _sculta_pref_on() -> bool:
+    try:
+        from friday.runtime.prefs import get as pref_get
+
+        return bool(pref_get("sculta_enabled"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _cad_skill_id(msg: str) -> str:
+    """FreeCAD when named; Sculta when named or preferred; else FreeCAD path."""
+    if _FREECAD_EXPLICIT.search(msg or ""):
+        return "cad"
+    # Named Sculta / mesh export formats — always the sculta skill (handles enable/off).
+    if _SCULTA_EXPLICIT.search(msg or ""):
+        return "sculta"
+    if _sculta_pref_on():
+        return "sculta"
+    return "cad"
 
 
 def _resolve_cad_followup(
@@ -1694,12 +1743,13 @@ def _resolve_cad_followup(
             break
     if not spec:
         return None
+    skill = _cad_skill_id(spec)
     return Intent(
         mode="cad",
-        skill_id="cad",
+        skill_id=skill,
         confidence=0.96,
         objective=spec,
-        reason="deterministic: retry the part already described",
+        reason=f"deterministic: retry the part already described → {skill}",
         source="policy",
     )
 
